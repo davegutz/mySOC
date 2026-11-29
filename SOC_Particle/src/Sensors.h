@@ -472,7 +472,7 @@ class Sensors {
   float Vb_hdwe_;                 // Sensed battery bank voltage, V
   float Vb_hdwe_f_;               // Sensed, filtered battery bank voltage, V
   float Vb_model_;                // Modeled battery bank voltage, V
-  float Vb_dV_;                   // Battery bank raw voltage offset (Vb_raw_volt - VB_REF_VOLT), V
+  float Vb_dV_;                   // Battery bank raw voltage offset (Vb_raw_volt - VB_TC_REF_VOLT), V
   float Vb_dT_;                   // Battery bank temperature offset (Tc_f - VB_TC_REF_TEMP), deg C
   float Vb_adc_volt_;                 // Sensed battery bank voltage at ADC, V
   float Vc_;                      // Selected common reference voltage, V

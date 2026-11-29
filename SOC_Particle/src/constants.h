@@ -461,8 +461,8 @@ const float QUIET_RES(QUIET_SET/10.);  // Quiet reset pers, sec ('up 1 down 10')
 #if !defined(SAT_CUTBACK_GAIN)
 #define SAT_CUTBACK_GAIN 1000.  // Gain to retard ib when sat, dimensionless
 #endif
-#if !defined(VB_REF_VOLT)
-#define VB_REF_VOLT NOMINAL_VB  // Middle of the road Vb for good rev op, V (13.)
+#if !defined(VB_TC_REF_VOLT)
+#define VB_TC_REF_VOLT NOMINAL_VB  // Middle of the road Vb for good rev op, V (13.)
 #endif
 #if !defined(VB_TC_REF_TEMP)
 #define VB_TC_REF_TEMP 0.  // Reference temp for Vb calibration, deg C (0.)

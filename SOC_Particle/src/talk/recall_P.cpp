@@ -64,9 +64,9 @@ bool recall_P(const char letter_1, BatteryMonitor* Mon, Sensors* Sen,
           String::format("Vb_raw, VB_ADC_CONV_GAIN, Vb_adc_volt,") +
           String::format("VB_CONV_GAIN, Vb_raw_volt ,") +
           String::format("      Vb_dV,       Vb_dT,") +
-          String::format("  VOLT_BIAS, VB_REF_VOLT, VB_TC_REF_TEMP,") +
+          String::format("      Dc, VB_TC_REF_VOLT, VB_TC_REF_TEMP,") +
           String::format(" VB_TC_K_V,   VB_TC_K_T,  VB_TC_CROSS,") +
-          String::format("SV,    Dc,     ") +
+          String::format("SV,    VB_A,     ") +
           String::format("Vb_hdwe, Vb_hdwe_f,    input,\n") +
           String::format(
               "%s, %15.3f, %6.2f, %6.3f,"
@@ -84,9 +84,9 @@ bool recall_P(const char letter_1, BatteryMonitor* Mon, Sensors* Sen,
               Sen->Vb_raw(), float(VB_ADC_CONV_GAIN), Sen->Vb_adc_volt(),
               float(VB_CONV_GAIN), Sen->Vb_raw_volt(),
               Sen->Vb_dV(), Sen->Vb_dT(),
-              float(VOLT_BIAS), float(VB_REF_VOLT), float(VB_TC_REF_TEMP),
+              sp.Vb_bias_hdwe(), float(VB_TC_REF_VOLT), float(VB_TC_REF_TEMP),
               float(VB_TC_K_V), float(VB_TC_K_T), float(VB_TC_CROSS),
-              ap.Vb_scale(), sp.Vb_bias_hdwe(),
+              ap.Vb_scale(), float(VB_A),
               Sen->Vb_hdwe(), Sen->Vb_hdwe_f(),
               arg);
       sendTxBuf(txBuf, true, true);
