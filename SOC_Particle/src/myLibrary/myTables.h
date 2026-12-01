@@ -65,10 +65,18 @@ class TableInterp2D : public TableInterp {
   void put_dx(const double inp) { dx_ = inp; }
   void put_dy(const double inp) { dy_ = inp; }
   void put_dz(const double inp) { dz_ = inp; }
+  uint16_t n1() const { return n1_; }
+  uint16_t n2() const { return n2_; }
+  const double* x_ptr() const { return x_; }
+  const double* y_ptr() const { return y_; }
+  const double* v_ptr() const { return v_; }
+  double dx() const { return dx_; }
+  double dy() const { return dy_; }
+  double dz() const { return dz_; }
 
   // functions
   virtual double interp(double x, double y);
-  void pretty_print();
+  virtual void pretty_print();
 
  protected:
   double dx_;  // Bias on input into table lookup

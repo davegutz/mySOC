@@ -22,6 +22,7 @@
 
 #pragma once
 
+#include "AdaptiveVocTable.h"
 #include "Particle.h"
 #include "myLibrary/myTables.h"
 
@@ -75,6 +76,7 @@ struct Chemistry : public BMS {
   TableInterp1D* hys_Tx_;     // soc 1-D table, V_max
   TableInterp2D* hys_T_;      // dv-soc 2-D table, V
   TableInterp2D* voc_T_;      // SOC-VOC 2-D table, V
+  AdaptiveVocTable* voc_learn_ = nullptr;  // Learned VOC table (Mon only)
   TableInterp1D* soc_min_T_;  // SOC-MIN 1-D table, V
   Chemistry() { assign_all_chm(); }
   void assign_BB();       // Battleborn assignment
@@ -87,6 +89,7 @@ struct Chemistry : public BMS {
                       double* t);  // Worker bee SOC_MIN
   void assign_voc_soc(const int _n_s, const int _m_t, double* x, double* y,
                       double* t);  // Worker bee VOC_SOC
+  AdaptiveVocTable* install_adaptive_voc();  // Replace voc_T_ with learner
   String decode(const uint8_t mod);
   double lookup_voc(const double soc, const double tb_f);
   void pretty_print();

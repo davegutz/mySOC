@@ -121,7 +121,7 @@ VolatilePars::VolatilePars() : Parameters() {
 VolatilePars::~VolatilePars() {}
 
 void VolatilePars::initialize() {
-#define NVOL 67
+#define NVOL 71
   V_ = new Variable*[NVOL];
   V_[n_++] = (bare_slr_p = new FloatV("  ", "SZ", NULL, "Slr debounce", "float", 0, 1000, &bare_slr_, 1));                          // SZ
   V_[n_++] = (cc_diff_slr_p = new FloatV("  ", "SC", NULL, "Slr cc_diff", "float", 0, 1000, &cc_diff_slr_, 1));                     // SC
@@ -190,6 +190,10 @@ void VolatilePars::initialize() {
   V_[n_++] = (solv_err_p = new FloatV("  ", "Se", NULL, "EKF soc solve err", "frac", 0, 1, &solv_err_, SOLV_ERR));                  // Se
   V_[n_++] = (solv_max_counts_p = new Uint8tV("  ", "Sx", NULL, "EKF soc solve cnts", "uint", 0, UINT8_MAX, &solv_max_counts_, SOLV_MAX_COUNTS));     // Sx
   V_[n_++] = (solv_succ_counts_p = new Uint8tV("  ", "Su", NULL, "EKF soc solve trans", "uint", 0, UINT8_MAX, &solv_succ_counts_, SOLV_SUCC_COUNTS)); // Su
+  V_[n_++] = (voc_learn_mode_p = new Uint8tV("  ", "Lm", NULL, "VOC learn mode", "0off 1shd 2act 3frz", 0, 3, &voc_learn_mode_, VOC_LEARN_MODE));     // Lm
+  V_[n_++] = (voc_learn_ib_max_p = new FloatV("  ", "Li", NULL, "VOC learn max |ib|", "A", 0.05, 20.0, &voc_learn_ib_max_, VOC_LEARN_IB_MAX));        // Li
+  V_[n_++] = (voc_learn_settle_s_p = new FloatV("  ", "Lt", NULL, "VOC learn settle", "s", 0.0, 1800.0, &voc_learn_settle_s_, VOC_LEARN_SETTLE_S));   // Lt
+  V_[n_++] = (voc_learn_prior_w_p = new FloatV("  ", "Lw", NULL, "VOC learn prior W0", "min", 0.5, 100.0, &voc_learn_prior_w_, VOC_LEARN_PRIOR_W));   // Lw
 }
 
 void VolatilePars::pretty_print(const bool all) {

@@ -22,6 +22,7 @@
 // SOFTWARE.
 #include "help.h"
 
+#include "../VocLearn.h"
 #include "../command.h"
 #include "../constants.h"
 #include "../subs.h"
@@ -145,6 +146,8 @@ void talkH(BatteryMonitor* Mon, Sensors* Sen) {
   sendTxBuf("  Hs= ", true, IN_SERVICE);
   sendTxBuf("save and print log\n", true, IN_SERVICE);
 
+  talkH_voc_learn();
+
   sendTxBuf("\nP<?>   Print values\n", true, IN_SERVICE);
   sendTxBuf("  Pa= ", true, IN_SERVICE);
   sendTxBuf("all\n", true, IN_SERVICE);
@@ -156,6 +159,8 @@ void talkH(BatteryMonitor* Mon, Sensors* Sen) {
   sendTxBuf("ekf\n", true, IN_SERVICE);
   sendTxBuf("  Pf= ", true, IN_SERVICE);
   sendTxBuf("faults\n", true, IN_SERVICE);
+  sendTxBuf("  PL= ", true, IN_SERVICE);
+  sendTxBuf("learned VOC(soc, Tb) table\n", true, IN_SERVICE);
   sendTxBuf("  Pm= ", true, IN_SERVICE);
   sendTxBuf("Mon\n", true, IN_SERVICE);
   sendTxBuf("  PM= ", true, IN_SERVICE);
@@ -192,6 +197,9 @@ void talkH(BatteryMonitor* Mon, Sensors* Sen) {
   sendTxBuf("infinite counter\n", true, IN_SERVICE);
   sendTxBuf("  Rk= ", true, IN_SERVICE);
   sendTxBuf("kalman Filters in shunt\n", true, IN_SERVICE);
+  sendTxBuf("  RL= ", true, IN_SERVICE);
+  sendTxBuf("reset learned VOC table to prior & erase flash\n", true,
+            IN_SERVICE);
   sendTxBuf("  Rr= ", true, IN_SERVICE);
   sendTxBuf("saturate Mon and equalize Sim & Mon\n", true, IN_SERVICE);
   sendTxBuf("  RA= ", true, IN_SERVICE);
@@ -238,6 +246,7 @@ void talkH(BatteryMonitor* Mon, Sensors* Sen) {
   sendTxBuf(" vv35: ChargeTransfer balance\n", true, IN_SERVICE);
   sendTxBuf(" vv36: EKF short in EKF\n", true, IN_SERVICE);
   sendTxBuf(" vv37: EKF short\n", true, IN_SERVICE);
+  sendTxBuf(" vv38: VOC learner live status\n", true, IN_SERVICE);
   sendTxBuf(" vv99: calibration\n", true, IN_SERVICE);
 
   sendTxBuf("\nW<?> - iters to wait\n", true, IN_SERVICE);

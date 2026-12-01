@@ -20,6 +20,7 @@
 // LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
+#include "../VocLearn.h"
 #include "../command.h"
 #include "../debug.h"
 #include "../parameters.h"
@@ -154,6 +155,10 @@ bool followup(const char letter_0, const char letter_1, BatteryMonitor* Mon,
           }
           break;
       }
+      break;
+
+    case ('L'):  // Adaptive VOC(soc, Tb) learning
+      followup_L(letter_1, Mon);
       break;
 
     case ('l'):

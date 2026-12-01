@@ -106,6 +106,10 @@ bool recall_P(const char letter_1, BatteryMonitor* Mon, Sensors* Sen,
       Sen->Flt->pretty_print(Sen, Mon);
       break;
 
+    case ('L'):  // PL:  Print adaptive learned VOC(soc, Tb) table and status
+      Mon->print_voc_learn();
+      break;
+
     case ('m'):  // Pm:  Print mon
       Serial.printf("\nM:");
       Mon->pretty_print(Sen);

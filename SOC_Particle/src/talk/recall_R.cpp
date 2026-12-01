@@ -66,10 +66,15 @@ bool recall_R(const char letter_1, BatteryMonitor* Mon, Sensors* Sen) {
       cp.cmd_reset_kf();
       break;
 
+    case ('L'):  // RL:  Reset learned VOC(soc, Tb) table to prior and clear flash
+      Mon->reset_voc_learn();
+      break;
+
     case ('r'):  // Rr:  small reset counters
       Serial.printf("CC reset\n");
       Sen->Sim->apply_soc(1.0, Sen->Tb_f());
       Mon->apply_soc(1.0, Sen->Tb_f());
+      Mon->set_cc_anchored(true);
       cp.cmd_reset();
       break;
 
@@ -77,6 +82,7 @@ bool recall_R(const char letter_1, BatteryMonitor* Mon, Sensors* Sen) {
       sendTxBuf("RESET\n", true, IN_SERVICE);
       Sen->Sim->apply_soc(1.0, Sen->Tb_f());
       Mon->apply_soc(1.0, Sen->Tb_f());
+      Mon->set_cc_anchored(false);
       cp.cmd_reset();
       Sen->ReadSensors->delay(READ_DELAY_MS);
       Sen->Talk->delay(TALK_DELAY_MS);
@@ -106,6 +112,7 @@ bool recall_R(const char letter_1, BatteryMonitor* Mon, Sensors* Sen) {
 
     case ('V'):  // RV: renominalize volatile pars
       ap.set_nominal();
+      Mon->sync_voc_learn_pars();
       ap.pretty_print(true);
       break;
 

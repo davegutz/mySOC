@@ -178,7 +178,7 @@ TableInterp::TableInterp(const uint16_t n, double x[]) : n1_(n) {
   }
 }
 
-TableInterp::~TableInterp() { delete x_; }
+TableInterp::~TableInterp() { delete[] x_; }
 // operators
 // functions
 double TableInterp::interp() { return -999.; }
@@ -254,8 +254,8 @@ TableInterp2D::TableInterp2D(const uint16_t n, const uint16_t m, double x[],
     }
 }
 TableInterp2D::~TableInterp2D() {
-  delete y_;
-  delete v_;
+  delete[] y_;
+  delete[] v_;
 }
 // operators
 // functions

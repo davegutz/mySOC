@@ -182,8 +182,10 @@ BatteryMonitor::BatteryMonitor(const float dx_voc, const float dy_voc,
       q_ekf_(NOM_UNIT_CAP * 3600.), soc_ekf_(1.0), tcharge_(0.),
       tcharge_ekf_(0.), vb_model_rev_(NOMINAL_VB), voc_dead_(NOMINAL_VB),
       voc_stat_f_(NOMINAL_VB), y_ekf_(0.), y_ekf_f_(0.), y_ekf_f_T_(0.),
-      y_ekf_f_tau_(0.), y_ekf_f_lstate_(0.) {
+      y_ekf_f_tau_(0.), y_ekf_f_lstate_(0.), cc_anchored_(false),
+      voc_learn_quiet_s_(0.0f) {
   voc_dead_ = calc_vsat() - HDB_VB;
+  init_voc_learn();
   // EKF
   this->Q_ = EKF_Q_SD_NORM * EKF_Q_SD_NORM;
   this->R_ = EKF_R_SD_NORM * EKF_R_SD_NORM;
@@ -338,6 +340,8 @@ float BatteryMonitor::calculate(Sensors* Sen, const bool reset_temp,
   // Reversionary model
   vb_model_rev_ = voc_soc_ + dv_dyn_ + dv_hys_;
 
+  update_voc_learn_quiet(Sen, reset_temp, reset_ekf);
+
   // EKF 1x1
   cp.ekf_executing = false;
   if (eframe_ == 0 || reset_ekf) {
@@ -378,6 +382,8 @@ float BatteryMonitor::calculate(Sensors* Sen, const bool reset_temp,
     ekf_conv_ = EKF_converged->calculate(conv, EKF_T_CONV, EKF_T_RES,
                                          min(dt_ekf_, EKF_T_RES),
                                          cp.soft_reset || cp.ekf_reset);
+
+    update_voc_learn(Sen, reset_temp, reset_ekf);
 
     if (sp.debug() == 37)
       sendTxBuf(
@@ -624,6 +630,7 @@ void BatteryMonitor::regauge(const double Tb_f, Sensors* Sen) {
     Serial.printf("CC Mon from%7.3f to EKF%7.3f...", soc_, soc_ekf_);
 
     apply_soc(soc_ekf_, Tb_f);
+    voc_learn_quiet_s_ = 0.0f;
 
     Serial.printf("conf %7.3f\n", soc_);
   }

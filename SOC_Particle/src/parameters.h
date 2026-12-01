@@ -129,6 +129,10 @@ class VolatilePars : public Parameters {
   FloatV* solv_err_p;
   Uint8tV* solv_max_counts_p;
   Uint8tV* solv_succ_counts_p;
+  Uint8tV* voc_learn_mode_p;
+  FloatV* voc_learn_ib_max_p;
+  FloatV* voc_learn_settle_s_p;
+  FloatV* voc_learn_prior_w_p;
 
 
   // accessors
@@ -265,6 +269,14 @@ class VolatilePars : public Parameters {
   float solv_err() {return solv_err_; }
   uint8_t solv_max_counts() {return solv_max_counts_; };
   uint8_t solv_succ_counts() {return solv_succ_counts_; };
+  uint8_t voc_learn_mode() { return voc_learn_mode_; }
+  void voc_learn_mode(const uint8_t input) { voc_learn_mode_ = input; }
+  float voc_learn_ib_max() { return voc_learn_ib_max_; }
+  void voc_learn_ib_max(const float input) { voc_learn_ib_max_ = input; }
+  float voc_learn_settle_s() { return voc_learn_settle_s_; }
+  void voc_learn_settle_s(const float input) { voc_learn_settle_s_ = input; }
+  float voc_learn_prior_w() { return voc_learn_prior_w_; }
+  void voc_learn_prior_w(const float input) { voc_learn_prior_w_ = input; }
 
 
 
@@ -350,6 +362,10 @@ class VolatilePars : public Parameters {
   float solv_err_;  // Max EKF soc solve error, frac
   uint8_t solv_max_counts_;  // Max EKF soc solve iters, int
   uint8_t solv_succ_counts_;  // Max EKF soc succession iters, int
+  uint8_t voc_learn_mode_;  // Adaptive VOC mode (0=off,1=shadow,2=active,3=frozen)
+  float voc_learn_ib_max_;  // Quiet |ib| gate for VOC learner, A
+  float voc_learn_settle_s_;  // Quiet dwell time before VOC learning, s
+  float voc_learn_prior_w_;  // Prior pseudo-count W0 for VOC learner, eff-min
 };
 
 // Definition of structure to be saved, either EERAM or retained backup SRAM.

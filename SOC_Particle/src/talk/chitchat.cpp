@@ -30,6 +30,7 @@
 #include "followup.h"
 #include "help.h"
 #include "recall_H.h"
+#include "../VocLearn.h"
 #include "recall_P.h"
 #include "recall_R.h"
 #include "recall_X.h"
@@ -452,6 +453,10 @@ void describe(BatteryMonitor* Mon, Sensors* Sen, Publish* pubList) {
         found = recall_H(letter_1, Mon, Sen);
         break;
 
+      case ('L'):  // Adaptive VOC(soc, Tb) learning
+        found = recall_L(letter_1, Mon);
+        break;
+
       case ('P'):
         found = recall_P(letter_1, Mon, Sen, pubList, value);
         break;
@@ -472,6 +477,9 @@ void describe(BatteryMonitor* Mon, Sensors* Sen, Publish* pubList) {
       case ('w'):  // w:  confirm write * adjustments to to SRAM
         System.backupRamSync();
         sp.sync_sram();
+        if (Mon->voc_learn() && Mon->voc_learn()->dirty() && !sp.modeling()) {
+          Mon->save_voc_learn();
+        }
         sendTxBuf(String::format("SAVED * now dirty=%d\n", sp.dirty()), true, true);
         break;
 

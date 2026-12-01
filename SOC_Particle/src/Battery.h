@@ -213,6 +213,20 @@ class BatteryMonitor : public Battery, public EKF_1x1 {
   float vocStatFilt_rstate() { return VocStatFilt->rstate(); };
   float vocStatFilt_T() { return VocStatFilt->T(); };
   float vocStatFilt_tau() { return VocStatFilt->tau(); };
+  AdaptiveVocTable* voc_learn() { return chem_.voc_learn_; };
+  bool cc_anchored() const { return cc_anchored_; };
+  void set_cc_anchored(const bool anchored) { cc_anchored_ = anchored; };
+  float voc_learn_quiet_s() const { return voc_learn_quiet_s_; };
+  void init_voc_learn();
+  void update_voc_learn_quiet(Sensors* Sen, const bool reset_temp,
+                              const bool reset_ekf);
+  void update_voc_learn(Sensors* Sen, const bool reset_temp,
+                        const bool reset_ekf);
+  void print_voc_learn_debug(const bool accepted);
+  void sync_voc_learn_pars();
+  void reset_voc_learn();
+  bool save_voc_learn();
+  void print_voc_learn();
   double y_ekf() { return y_ekf_; };
   float y_ekf_f() { return y_ekf_f_; };
   float y_ekf_f_T() { return y_ekf_f_T_; };
@@ -247,6 +261,8 @@ class BatteryMonitor : public Battery, public EKF_1x1 {
   float y_ekf_f_T_;  // EKF filter
   float y_ekf_f_tau_;  // EKF filter
   float y_ekf_f_lstate_;  // EKF filter
+  bool cc_anchored_;  // True once CC has been anchored by saturation
+  float voc_learn_quiet_s_;  // Quiet dwell timer for adaptive VOC learning, s
 };
 
 // BatterySim: extend Battery to use as model object

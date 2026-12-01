@@ -360,6 +360,7 @@ void Chemistry::assign_hys(const int _n_h, const int _m_h, double* x, double* y,
 void Chemistry::assign_voc_soc(const int _n_s, const int _m_t, double* x,
                                double* y, double* t) {
   voc_T_ = new TableInterp2D(_n_s, _m_t, x, y, t);
+  voc_learn_ = nullptr;
 }
 
 // Workhorse assignment function for SOC_MIN
