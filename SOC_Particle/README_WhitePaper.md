@@ -341,6 +341,18 @@ sufficient to predict time-remaining within roughly 30 minutes
 laboratory benchmark results once the actual operating conditions and the
 absence of laboratory-grade equipment are taken into account.
 
+**Online adaptive OCV(soc, Tb) table learning.** To reduce model-mismatch
+drift in the EKF cross-check as a battery bank ages or deviates from its
+compile-time chemistry prior, `BatteryMonitor` includes an embedded 2-D table
+learner (`AdaptiveVocTable`) seeded from the fixed prior and persisted to
+LittleFS flash with CRC32 validation. Using saturation-anchored, quiet-gated
+observations, it updates enclosing bilinear grid corners via Huber-clipped,
+frame-rate-invariant normalized diagonal RLS with Bayesian prior weighting and
+enforces active-region SOC monotonicity via Weighted Pool-Adjacent-Violators
+(PAVA). Full equations, gating criteria, interpolation/extrapolation behavior,
+and literature references are documented separately in
+[AdaptiveVocLearn.md](AdaptiveVocLearn.md).
+
 **What the project is not.** SOC_Particle is not an attempt to advance the
 state of the art in estimator accuracy on benchmark datasets. It does not use
 electrochemical models, dual-EKF online parameter identification, or
