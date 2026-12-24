@@ -30,13 +30,16 @@ AB2_Integrator::~AB2_Integrator() {}
 
 // class Debounce
 // constructors
-Debounce::Debounce() : nz_(1), passed_out_(false) {}
+Debounce::Debounce() : nz_(1), passed_out_(false) {
+  past_ = new bool[nz_];
+  past_[0] = false;
+}
 Debounce::Debounce(const bool icValue, const int updates)
     : nz_(max(updates - 1, 1)), passed_out_(icValue) {
   past_ = new bool[nz_];
   for (int i = 0; i < nz_; i++) past_[i] = icValue;
 }
-Debounce::~Debounce() {}
+Debounce::~Debounce() { delete[] past_; }
 // operators
 // functions
 bool Debounce::calculate(const bool in) {
@@ -63,12 +66,15 @@ bool Debounce::calculate(const bool in, const int RESET) {
 
 // class Delay
 // constructors
-Delay::Delay() : nz_(0) {}
+Delay::Delay() : nz_(1) {
+  past_ = new double[nz_];
+  past_[0] = 0.0;
+}
 Delay::Delay(const double in, const int nz) : nz_(max(nz, 1)) {
   past_ = new double[nz_];
   for (int i = 0; i < nz_; i++) past_[i] = in;
 }
-Delay::~Delay() {}
+Delay::~Delay() { delete[] past_; }
 // operators
 // functions
 double Delay::calculate(const double in) {
@@ -165,7 +171,7 @@ DiscreteIntegrator::DiscreteIntegrator(const double T, const double min,
                                        const double max, const double a,
                                        const double b, const double c)
     : a_(a), b_(b), c_(c), lim_(false), max_(max), min_(min), lstate_(0),
-      rstate_(0), T_(T) {}
+      reset_(false), rstate_(0), T_(T) {}
 DiscreteIntegrator::~DiscreteIntegrator() {}
 // operators
 // functions
@@ -250,7 +256,8 @@ double DiscreteIntegrator::calculate(double in, double T, bool RESET,
 
 // General 2-Pole filter variable update rate and limits, poor aliasing
 // characteristics constructors
-General2_Pole::General2_Pole() : DiscreteFilter2() {}
+General2_Pole::General2_Pole()
+    : DiscreteFilter2(), AB2_(nullptr), a_(0.), b_(0.), Tustin_(nullptr) {}
 General2_Pole::General2_Pole(const double T, const double omega_n,
                              const double zeta, const double min,
                              const double max)
@@ -261,7 +268,10 @@ General2_Pole::General2_Pole(const double T, const double omega_n,
   b_ = omega_n_ * omega_n_;
   General2_Pole::assignCoeff(T);
 }
-General2_Pole::~General2_Pole() {}
+General2_Pole::~General2_Pole() {
+  delete AB2_;
+  delete Tustin_;
+}
 // operators
 // functions
 double General2_Pole::calculate(double in, int RESET) {
@@ -400,7 +410,7 @@ void LagExp::rateStateLim(double in, int RESET, double min_rate,
 LagTustin::LagTustin() : DiscreteFilter(), a_(0.), b_(0.), state_(0.) {}
 LagTustin::LagTustin(const double T, const double tau, const double min,
                      const double max)
-    : DiscreteFilter(T, tau, min, max) {
+    : DiscreteFilter(T, tau, min, max), a_(0.), b_(0.), state_(0.) {
   LagTustin::assignCoeff(tau);
 }
 LagTustin::~LagTustin() {}
@@ -445,7 +455,8 @@ LeadLagExp::LeadLagExp()
     : DiscreteFilter(), a_(0.), b_(0.), state_(0.), instate_(0.), tld_(0.) {}
 LeadLagExp::LeadLagExp(const double T, const double tld, const double tau,
                        const double min, const double max)
-    : DiscreteFilter(T, tau, min, max) {
+    : DiscreteFilter(T, tau, min, max), a_(0.), b_(0.), state_(0.),
+      instate_(0.), tld_(tld) {
   LeadLagExp::assignCoeff(tld, tau, T);
 }
 LeadLagExp::~LeadLagExp() {}
@@ -455,6 +466,7 @@ double LeadLagExp::calculate(double in, int RESET) {
   reset_ = (RESET > 0);
   if (reset_) {
     reset_ = true;
+    instate_ = in;
     state_ = in;
   }
   double out = LeadLagExp::rateStateCalc(in);
@@ -510,7 +522,7 @@ LeadLagTustin::LeadLagTustin()
     : DiscreteFilter(), a_(0.), b_(0.), state_(0.), tld_(0.) {}
 LeadLagTustin::LeadLagTustin(const double T, const double tld, const double tau,
                              const double min, const double max)
-    : DiscreteFilter(T, tau, min, max) {
+    : DiscreteFilter(T, tau, min, max), a_(0.), b_(0.), state_(0.), tld_(tld) {
   LeadLagTustin::assignCoeff(tld, tau, T);
 }
 LeadLagTustin::~LeadLagTustin() {}
@@ -577,7 +589,8 @@ RateLagExp::RateLagExp()
     : DiscreteFilter(), a_(0.), b_(0.), c_(0.), lstate_(0.), rstate_(0.) {}
 RateLagExp::RateLagExp(const double T, const double tau, const double min,
                        const double max)
-    : DiscreteFilter(T, tau, min, max) {
+    : DiscreteFilter(T, tau, min, max), a_(0.), b_(0.), c_(0.), lstate_(0.),
+      rstate_(0.) {
   RateLagExp::assignCoeff(tau);
 }
 RateLagExp::~RateLagExp() {}
@@ -627,7 +640,7 @@ double RateLagExp::state() { return (lstate_); };
 RateLagTustin::RateLagTustin() : DiscreteFilter(), a_(0.), b_(0.), state_(0.) {}
 RateLagTustin::RateLagTustin(const double T, const double tau, const double min,
                              const double max)
-    : DiscreteFilter(T, tau, min, max) {
+    : DiscreteFilter(T, tau, min, max), a_(0.), b_(0.), state_(0.) {
   RateLagTustin::assignCoeff(tau);
 }
 RateLagTustin::~RateLagTustin() {}
@@ -729,13 +742,20 @@ double SlidingDeadband::update(const double in, const int RESET) {
   return (out);
 }
 
+static int safe_delay_ticks(const double dur, const double T) {
+  if (!isfinite(dur) || !isfinite(T) || T <= 1e-9) return 0;
+  double ticks = round(dur / T) + 1.0;
+  if (ticks >= 1e9) return 1000000000;
+  return int(fmax(ticks, 0.0));
+}
+
 // class TFDelay
 // constructors
 TFDelay::TFDelay() : timer_(0), nt_(0), nf_(0), T_(1), T_init_(1) {}
 TFDelay::TFDelay(const bool in, const double Tt, const double Tf,
                  const double T)
-    : timer_(0), nt_(int(fmax(round(Tt / T) + 1, 0))),
-      nf_(int(fmax(round(Tf / T + 1), 0))), T_(T), T_init_(T) {
+    : timer_(0), nt_(safe_delay_ticks(Tt, T)),
+      nf_(safe_delay_ticks(Tf, T)), T_(T), T_init_(T) {
   if (Tt == 0) nt_ = 0;
   if (Tf == 0) nf_ = 0;
   if (in)
@@ -782,15 +802,15 @@ bool TFDelay::calculate(const bool in, const int RESET) {
   return out;
 }
 bool TFDelay::calculate(const bool in, const double Tt, const double Tf) {
-  nt_ = int(fmax(round(Tt / T_) + 1, 0));  // dag 8/19/2022 was missing '+1'
-  nf_ = int(fmax(round(Tf / T_) + 1, 0));  // dag 8/19/2022 was missing '+1'
+  nt_ = safe_delay_ticks(Tt, T_);  // dag 8/19/2022 was missing '+1'
+  nf_ = safe_delay_ticks(Tf, T_);  // dag 8/19/2022 was missing '+1'
   return (TFDelay::calculate(in));
 }
 bool TFDelay::calculate(const bool in, const double Tt, const double Tf,
                         const double T) {
   T_ = T;
-  nt_ = int(fmax(round(Tt / T_) + 1, 0));  // dag 8/19/2022 was missing '+1'
-  nf_ = int(fmax(round(Tf / T_) + 1, 0));  // dag 8/19/2022 was missing '+1'
+  nt_ = safe_delay_ticks(Tt, T_);  // dag 8/19/2022 was missing '+1'
+  nf_ = safe_delay_ticks(Tf, T_);  // dag 8/19/2022 was missing '+1'
   return (TFDelay::calculate(in));
 }
 bool TFDelay::calculate(const bool in, const double Tt, const double Tf,

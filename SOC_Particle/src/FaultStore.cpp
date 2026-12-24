@@ -23,6 +23,7 @@
 
 #include "FaultStore.h"
 
+#include <math.h>
 #include "Sensors.h"
 #include "application.h"
 
@@ -30,31 +31,39 @@ extern SavedPars sp;     // Various parameters to be static at system level and
                          // saved through power cycle
 extern VolatilePars ap;  // Various adjustment parameters shared at system level
 
+static int16_t clamp_i16(const double x) {
+  if (!isfinite(x)) return 0;
+  if (x >= 32767.0) return 32767;
+  if (x <= -32768.0) return -32768;
+  return int16_t(x);
+}
+
 // struct Flt_st.  This file needed to avoid circular reference to sp in header
 // files
 void Flt_st::assign(const uint64_t now, BatteryMonitor* Mon, Sensors* Sen) {
+  if (Mon == nullptr || Sen == nullptr) return;
   this->t_flt = now;
-  this->Tb_hdwe_filt = int16_t(Sen->Tb_hdwe_f() * SCL_600);
-  this->vb_hdwe_filt = int16_t(Sen->Vb_hdwe_f() / ap.nS() * sp.vb_hist_slr());
+  this->Tb_hdwe_filt = clamp_i16(Sen->Tb_hdwe_f() * SCL_600);
+  this->vb_hdwe_filt = clamp_i16(Sen->Vb_hdwe_f() / ap.nS() * sp.vb_hist_slr());
   this->Vc_hdwe_sum =
-      int16_t((Sen->ShuntAmp->Vc() + Sen->ShuntNoAmp->Vc()) * SCL_3000);
+      clamp_i16((Sen->ShuntAmp->Vc() + Sen->ShuntNoAmp->Vc()) * SCL_3000);
   this->ib_amp_hdwe_filt =
-      int16_t(Sen->Ib_amp_hdwe_f() / ap.nP() * sp.ib_hist_m_slr());
+      clamp_i16(Sen->Ib_amp_hdwe_f() / ap.nP() * sp.ib_hist_m_slr());
   this->ib_noa_hdwe_filt =
-      int16_t(Sen->Ib_noa_hdwe_f() / ap.nP() * sp.ib_hist_n_slr());
-  this->Tb_filt = int16_t(Sen->Tb_f() * SCL_600);
-  this->vb_filt = int16_t(Sen->Vb_f() / ap.nS() * sp.vb_hist_slr());
-  this->ib_filt = int16_t(Sen->Ib_f() / ap.nP() * sp.ib_hist_n_slr());
-  this->soc = int16_t(Mon->soc() * SCL_16000);
-  this->soc_min = int16_t(Mon->soc_min() * SCL_16000);
-  this->soc_ekf = int16_t(Mon->soc_ekf() * SCL_16000);
+      clamp_i16(Sen->Ib_noa_hdwe_f() / ap.nP() * sp.ib_hist_n_slr());
+  this->Tb_filt = clamp_i16(Sen->Tb_f() * SCL_600);
+  this->vb_filt = clamp_i16(Sen->Vb_f() / ap.nS() * sp.vb_hist_slr());
+  this->ib_filt = clamp_i16(Sen->Ib_f() / ap.nP() * sp.ib_hist_n_slr());
+  this->soc = clamp_i16(Mon->soc() * SCL_16000);
+  this->soc_min = clamp_i16(Mon->soc_min() * SCL_16000);
+  this->soc_ekf = clamp_i16(Mon->soc_ekf() * SCL_16000);
   this->voc_filt =
-      int16_t((Mon->voc_stat_f() + Mon->dv_hys()) * sp.vb_hist_slr());
-  this->voc_stat_filt = int16_t(Mon->voc_stat_f() * sp.vb_hist_slr());
-  this->e_wrap_filt = int16_t(Sen->Flt->e_wrap_filt() * sp.vb_hist_slr());
-  this->e_wrap_m_filt = int16_t(Sen->Flt->e_wrap_m_filt() * sp.vb_hist_slr());
-  this->e_wrap_m_trim = int16_t(Sen->Flt->e_wrap_m_trim() * sp.vb_hist_slr());
-  this->e_wrap_n_filt = int16_t(Sen->Flt->e_wrap_n_filt() * sp.vb_hist_slr());
+      clamp_i16((Mon->voc_stat_f() + Mon->dv_hys()) * sp.vb_hist_slr());
+  this->voc_stat_filt = clamp_i16(Mon->voc_stat_f() * sp.vb_hist_slr());
+  this->e_wrap_filt = clamp_i16(Sen->Flt->e_wrap_filt() * sp.vb_hist_slr());
+  this->e_wrap_m_filt = clamp_i16(Sen->Flt->e_wrap_m_filt() * sp.vb_hist_slr());
+  this->e_wrap_m_trim = clamp_i16(Sen->Flt->e_wrap_m_trim() * sp.vb_hist_slr());
+  this->e_wrap_n_filt = clamp_i16(Sen->Flt->e_wrap_n_filt() * sp.vb_hist_slr());
   this->fltw = Sen->Flt->fltw();
   this->falw = Sen->Flt->falw();
 }
@@ -63,28 +72,29 @@ void Flt_st::assign(const uint64_t now, BatteryMonitor* Mon, Sensors* Sen) {
 // files
 void Flt_st::assign_unfilt(const uint64_t now, BatteryMonitor* Mon,
                            Sensors* Sen) {
+  if (Mon == nullptr || Sen == nullptr) return;
   this->t_flt = now;
-  this->Tb_hdwe_filt = int16_t(Sen->Tb_hdwe() * SCL_600);
-  this->vb_hdwe_filt = int16_t(Sen->Vb_hdwe() / ap.nS() * sp.vb_hist_slr());
+  this->Tb_hdwe_filt = clamp_i16(Sen->Tb_hdwe() * SCL_600);
+  this->vb_hdwe_filt = clamp_i16(Sen->Vb_hdwe() / ap.nS() * sp.vb_hist_slr());
   this->Vc_hdwe_sum =
-      int16_t((Sen->ShuntAmp->Vc() + Sen->ShuntNoAmp->Vc()) * SCL_3000);
+      clamp_i16((Sen->ShuntAmp->Vc() + Sen->ShuntNoAmp->Vc()) * SCL_3000);
   this->ib_amp_hdwe_filt =
-      int16_t(Sen->Ib_amp_hdwe() / ap.nP() * sp.ib_hist_m_slr());
+      clamp_i16(Sen->Ib_amp_hdwe() / ap.nP() * sp.ib_hist_m_slr());
   this->ib_noa_hdwe_filt =
-      int16_t(Sen->Ib_noa_hdwe() / ap.nP() * sp.ib_hist_n_slr());
-  this->Tb_filt = int16_t(Sen->Tb_f() * SCL_600);
-  this->vb_filt = int16_t(Sen->Vb_f() / ap.nS() * sp.vb_hist_slr());
-  this->ib_filt = int16_t(Sen->Ib_f() / ap.nP() * sp.ib_hist_n_slr());
-  this->soc = int16_t(Mon->soc() * SCL_16000);
-  this->soc_min = int16_t(Mon->soc_min() * SCL_16000);
-  this->soc_ekf = int16_t(Mon->soc_ekf() * SCL_16000);
+      clamp_i16(Sen->Ib_noa_hdwe() / ap.nP() * sp.ib_hist_n_slr());
+  this->Tb_filt = clamp_i16(Sen->Tb_f() * SCL_600);
+  this->vb_filt = clamp_i16(Sen->Vb_f() / ap.nS() * sp.vb_hist_slr());
+  this->ib_filt = clamp_i16(Sen->Ib_f() / ap.nP() * sp.ib_hist_n_slr());
+  this->soc = clamp_i16(Mon->soc() * SCL_16000);
+  this->soc_min = clamp_i16(Mon->soc_min() * SCL_16000);
+  this->soc_ekf = clamp_i16(Mon->soc_ekf() * SCL_16000);
   this->voc_filt =
-      int16_t((Mon->voc_stat_f() + Mon->dv_hys()) * sp.vb_hist_slr());
-  this->voc_stat_filt = int16_t(Mon->voc_stat_f() * sp.vb_hist_slr());
-  this->e_wrap_filt = int16_t(Sen->Flt->e_wrap_filt() * sp.vb_hist_slr());
-  this->e_wrap_m_filt = int16_t(Sen->Flt->e_wrap_m_filt() * sp.vb_hist_slr());
-  this->e_wrap_m_trim = int16_t(Sen->Flt->e_wrap_m_trim() * sp.vb_hist_slr());
-  this->e_wrap_n_filt = int16_t(Sen->Flt->e_wrap_n_filt() * sp.vb_hist_slr());
+      clamp_i16((Mon->voc_stat_f() + Mon->dv_hys()) * sp.vb_hist_slr());
+  this->voc_stat_filt = clamp_i16(Mon->voc_stat_f() * sp.vb_hist_slr());
+  this->e_wrap_filt = clamp_i16(Sen->Flt->e_wrap_filt() * sp.vb_hist_slr());
+  this->e_wrap_m_filt = clamp_i16(Sen->Flt->e_wrap_m_filt() * sp.vb_hist_slr());
+  this->e_wrap_m_trim = clamp_i16(Sen->Flt->e_wrap_m_trim() * sp.vb_hist_slr());
+  this->e_wrap_n_filt = clamp_i16(Sen->Flt->e_wrap_n_filt() * sp.vb_hist_slr());
   this->fltw = Sen->Flt->fltw();
   this->falw = Sen->Flt->falw();
 }
@@ -111,6 +121,7 @@ void Flt_st::copy_to_Flt_ram_from(Flt_st input) {
   e_wrap_n_filt = input.e_wrap_n_filt;
   fltw = input.fltw;
   falw = input.falw;
+  dummy = input.dummy;
 }
 
 // Nominal values
@@ -144,7 +155,7 @@ void Flt_st::pretty_print(const String code) {
   strcpy(buffer, "---");
   if (this->t_flt > 1UL) {
     Serial.printf("code %s\n", code.c_str());
-    time_long_2_str((time_t)(this->t_flt / 1000ULL), buffer);
+    time_long_2_str((time_t)(this->t_flt / 1000ULL), buffer, sizeof(buffer));
     Serial.printf("buffer %s\n", buffer);
     Serial.printf("dummy %lu\n", this->dummy);
     Serial.printf("e_wrap_filt %7.3f\n",
@@ -198,12 +209,13 @@ void Flt_st::print_flt(const String code) {
   String txBuf;
 
   if (this->t_flt > 1UL) {
-    time_long_2_str((time_t)(this->t_flt / 1000ULL), buffer);
+    time_long_2_str((time_t)(this->t_flt / 1000ULL), buffer, sizeof(buffer));
     txBuf = String::format(
-        "%s, %s, %lld, %7.3f, %7.3f, %7.3f, %7.3f, %7.3f, %7.3f, %7.3f, %7.3f, "
-        "%7.4f, %7.4f, %7.4f, %7.3f, %7.3f, %7.3f, %7.3f, %7.3f, %7.3f, %ld, "
-        "%ld,\n",
-        code.c_str(), buffer, this->t_flt, float(this->Tb_hdwe_filt) / SCL_600,
+        "%s, %s, %llu, %7.3f, %7.3f, %7.3f, %7.3f, %7.3f, %7.3f, %7.3f, %7.3f, "
+        "%7.4f, %7.4f, %7.4f, %7.3f, %7.3f, %7.3f, %7.3f, %7.3f, %7.3f, %lu, "
+        "%lu,\n",
+        code.c_str(), buffer, (unsigned long long)this->t_flt,
+        float(this->Tb_hdwe_filt) / SCL_600,
         float(this->vb_hdwe_filt) / sp.vb_hist_slr(),
         float(this->Vc_hdwe_sum) / SCL_3000,
         float(this->ib_amp_hdwe_filt) / sp.ib_hist_m_slr(),
@@ -216,7 +228,8 @@ void Flt_st::print_flt(const String code) {
         float(this->e_wrap_filt) / sp.vb_hist_slr(),
         float(this->e_wrap_m_filt) / sp.vb_hist_slr(),
         float(this->e_wrap_m_trim) / sp.vb_hist_slr(),
-        float(this->e_wrap_n_filt) / sp.vb_hist_slr(), this->fltw, this->falw);
+        float(this->e_wrap_n_filt) / sp.vb_hist_slr(),
+        (unsigned long)this->fltw, (unsigned long)this->falw);
     sendTxBuf(txBuf, true, IN_SERVICE);
   }
 }
@@ -232,7 +245,7 @@ void Flt_st::put_nominal() {
 }
 
 // Class fault ram to interface Flt_st to ram
-Flt_ram::Flt_ram() : rP_(nullptr) { Flt_st(); }
+Flt_ram::Flt_ram() : Flt_st(), rP_(nullptr) {}
 Flt_ram::~Flt_ram() {}
 
 // Save all

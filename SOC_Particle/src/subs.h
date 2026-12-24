@@ -56,7 +56,9 @@ struct Pins {
   uint16_t VTb_pin;     // Tb 2wire measurement voltage
   uint16_t VTc_pin;     // Tc 2wire measurement voltage
   bool using_opAmp;     // Using differential hardware amp
-  Pins() {}
+  Pins()
+      : status_led(0), Vb_pin(0), Vcn_pin(0), Von_pin(0), Vcm_pin(0),
+        Vom_pin(0), VTb_pin(0), VTc_pin(0), using_opAmp(false) {}
   Pins(uint16_t status_led, uint16_t Vb_pin, uint16_t Von_pin, uint16_t Vom_pin,
        uint16_t Vc_pin, uint16_t VTb_pin, uint16_t VTc_pin) {
     this->status_led = status_led;
@@ -98,5 +100,6 @@ void serial_display(Sensors* Sen, BatteryMonitor* Mon);
 void setup_pins();
 void setup_serial_ble();
 void sync_time(uint64_t now, uint64_t* last_sync, uint64_t* millis_flip);
-String time_long_2_str(const time_t current_time, char* tempStr);
+String time_long_2_str(const time_t current_time, char* tempStr,
+                       const size_t bufSize);
 void update_publish_frame();

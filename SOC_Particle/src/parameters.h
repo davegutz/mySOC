@@ -33,7 +33,7 @@
 class Parameters {
  public:
   Parameters();
-  ~Parameters();
+  virtual ~Parameters();
   // Do everything
   bool dirty() { return dirty_; }
   void dirty(const bool d) { dirty_ = d; }
@@ -503,9 +503,18 @@ class SavedPars : public Parameters {
   }
   void put_delta_q_model() {}
   void put_ib_force(const int8_t input) { ib_force_p->check_set_put(input); }
-  void put_Iflt(const int input) { iflt_p->check_set_put(input); }
-  void put_Ihis(const int input) { ihis_p->check_set_put(input); }
-  void put_Isum(const int input) { isum_p->check_set_put(input); }
+  void put_Iflt(const int input) {
+    if (input >= 0 && input <= UINT16_MAX)
+      iflt_p->check_set_put((uint16_t)input);
+  }
+  void put_Ihis(const int input) {
+    if (input >= 0 && input <= UINT16_MAX)
+      ihis_p->check_set_put((uint16_t)input);
+  }
+  void put_Isum(const int input) {
+    if (input >= 0 && input <= UINT16_MAX)
+      isum_p->check_set_put((uint16_t)input);
+  }
   void put_Inj_bias(const float input) { inj_bias_p->check_set_put(input); }
   void put_Preserving(const uint8_t input) {
     preserving_p->check_set_put(input);
@@ -513,11 +522,13 @@ class SavedPars : public Parameters {
   void put_Time_now(const uint32_t input) { Time_now_p->check_set_put(input); }
   void put_Type(const uint8_t input) { Type_p->check_set_put(input); }
 
-  void put_fault(const Flt_st input, const uint8_t i) {
-    fault_[i].copy_to_Flt_ram_from(input);
+  void put_fault(const Flt_st input, const uint16_t i) {
+    if (fault_ != nullptr && i < nflt_ && i < NFLT) {
+      fault_[i].copy_to_Flt_ram_from(input);
+    }
   }
   //
-  Flt_st put_history(const Flt_st input, const uint8_t i);
+  Flt_st put_history(const Flt_st input, const uint16_t i);
   bool tweak_test() {
     return (1 << 3 & modeling());
   }  // Driving signal injection completely using software inj_bias

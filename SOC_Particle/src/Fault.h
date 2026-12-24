@@ -198,7 +198,8 @@ enum dispw {
   else                         \
     bitClear(cp.disp_word, bit)
 
-String bitMapPrint(char* buf, const int16_t fw, const uint8_t num);
+String bitMapPrint(char* buf, const uint32_t fw, const uint8_t num,
+                   const size_t buf_size = 32);
 
 // Model-based fault detector
 // The trim integrator path is under threat for underflows and needs double

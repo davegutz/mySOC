@@ -156,10 +156,17 @@ class AdaptiveVocTable : public TableInterp2D {
   float rms_err() const;
   uint16_t visited_nodes() const;
   double v_learned(uint16_t i, uint16_t j) const {
-    return v_learned_[j * n1_ + i];
+    if (v_learned_ == nullptr || i >= n1_ || j >= n2_) return 0.0;
+    return v_learned_[(size_t)j * n1_ + i];
   }
-  double v_prior(uint16_t i, uint16_t j) const { return v_[j * n1_ + i]; }
-  float n_eff(uint16_t i, uint16_t j) const { return n_eff_[j * n1_ + i]; }
+  double v_prior(uint16_t i, uint16_t j) const {
+    if (v_ == nullptr || i >= n1_ || j >= n2_) return 0.0;
+    return v_[(size_t)j * n1_ + i];
+  }
+  float n_eff(uint16_t i, uint16_t j) const {
+    if (n_eff_ == nullptr || i >= n1_ || j >= n2_) return 0.0f;
+    return n_eff_[(size_t)j * n1_ + i];
+  }
 
   // Detailed diagnostic printout for Talk 'PL'
   void pretty_print_status(bool cc_anchored, float quiet_time_s, double soc,

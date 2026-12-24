@@ -25,13 +25,13 @@
 ///	to address. Default value 0.</param>
 ///</summary>
 void SerialRAM::begin(const uint8_t a0, const uint8_t a1) {
-  // build mask
-  uint8_t mask = (a0 << 1) | (a1);
+  // build mask (only LSB of a0/a1 are valid address pins)
+  uint8_t mask = ((a0 & 1u) << 1) | (a1 & 1u);
   mask <<= 1;
 
   // save registers addresses
-  this->SRAM_REGISTER = 0x50 | mask;
-  this->CONTROL_REGISTER = 0x18 | mask;
+  this->SRAM_REGISTER = uint8_t(0x50u | mask);
+  this->CONTROL_REGISTER = uint8_t(0x18u | mask);
 
 // Arduino I2C lib
 #if !defined(HDWE_BARE)
@@ -51,12 +51,11 @@ void SerialRAM::begin(const uint8_t a0, const uint8_t a1) {
 ///		</returns>
 ///</summary>
 uint8_t SerialRAM::write(const uint16_t address, const uint8_t value) {
-  address16b a;
-  a.a16 = address;
+  if (address > MAX_EERAM) return 4;
 #if !defined(HDWE_BARE)
   Wire.beginTransmission(this->SRAM_REGISTER);
-  Wire.write(a.a8[1]);
-  Wire.write(a.a8[0]);
+  Wire.write((uint8_t)(address >> 8));
+  Wire.write((uint8_t)(address & 0xFF));
   Wire.write(value);
   return Wire.endTransmission();
 #else
@@ -72,21 +71,19 @@ uint8_t SerialRAM::write(const uint16_t address, const uint8_t value) {
 ///		<returns>value (byte) read at the address</returns>
 ///</summary>
 uint8_t SerialRAM::read(const uint16_t address) {
-  uint8_t buffer;
-  address16b a;
-  a.a16 = address;
+  uint8_t buffer = 0;
+  if (address > MAX_EERAM) return 0;
 
 #if !defined(HDWE_BARE)
   Wire.beginTransmission(this->SRAM_REGISTER);
-  Wire.write(a.a8[1]);
-  Wire.write(a.a8[0]);
-  Wire.endTransmission();
+  Wire.write((uint8_t)(address >> 8));
+  Wire.write((uint8_t)(address & 0xFF));
+  if (Wire.endTransmission() != 0) return 0;
 
-  Wire.requestFrom(this->SRAM_REGISTER, 1);
-  buffer = Wire.read();
-  Wire.endTransmission();
-#else
-  buffer = 0;
+  if (Wire.requestFrom(this->SRAM_REGISTER, (uint8_t)1) == 1 &&
+      Wire.available()) {
+    buffer = Wire.read();
+  }
 #endif
 
   return buffer;
@@ -98,11 +95,12 @@ uint8_t SerialRAM::readControlRegister() {
 #if !defined(HDWE_BARE)
   Wire.beginTransmission(this->CONTROL_REGISTER);
   Wire.write(0x00);  // status register
-  Wire.endTransmission();
+  if (Wire.endTransmission() != 0) return buffer;
 
-  Wire.requestFrom(this->CONTROL_REGISTER, 1);
-  buffer = Wire.read();
-  Wire.endTransmission();
+  if (Wire.requestFrom(this->CONTROL_REGISTER, (uint8_t)1) == 1 &&
+      Wire.available()) {
+    buffer = Wire.read();
+  }
 #else
   buffer = 0;
 #endif
@@ -150,18 +148,26 @@ bool SerialRAM::getAutoStore() {
 ///</summary>
 uint8_t SerialRAM::write(const uint16_t address, const uint8_t* values,
                          const uint16_t size) {
-  address16b a;
-  a.a16 = address;
+  if (values == nullptr || size == 0) return 0;
+  if ((uint32_t)address + (uint32_t)size > (uint32_t)MAX_EERAM + 1u) return 4;
 
 #if !defined(HDWE_BARE)
-  Wire.beginTransmission(this->SRAM_REGISTER);
-  Wire.write(a.a8[1]);
-  Wire.write(a.a8[0]);
-  Wire.write(values, size);
-  return Wire.endTransmission();
-#else
-  return 0;
+  constexpr uint16_t MAX_I2C_CHUNK = 30;  // 32-byte Wire buffer minus 2-byte addr
+  uint16_t offset = 0;
+  while (offset < size) {
+    uint16_t chunk = size - offset;
+    if (chunk > MAX_I2C_CHUNK) chunk = MAX_I2C_CHUNK;
+    uint16_t addr = address + offset;
+    Wire.beginTransmission(this->SRAM_REGISTER);
+    Wire.write((uint8_t)(addr >> 8));
+    Wire.write((uint8_t)(addr & 0xFF));
+    Wire.write(values + offset, chunk);
+    uint8_t rc = Wire.endTransmission();
+    if (rc != 0) return rc;
+    offset += chunk;
+  }
 #endif
+  return 0;
 }
 
 ///< summary>
@@ -177,19 +183,27 @@ uint8_t SerialRAM::write(const uint16_t address, const uint8_t* values,
 ///</summary>
 void SerialRAM::read(const uint16_t address, uint8_t* values,
                      const uint16_t size) {
-  address16b a;
-  a.a16 = address;
+  if (values == nullptr || size == 0) return;
+  for (uint16_t i = 0; i < size; i++) values[i] = 0;
+  if ((uint32_t)address + (uint32_t)size > (uint32_t)MAX_EERAM + 1u) return;
 
 #if !defined(HDWE_BARE)
-  Wire.beginTransmission(this->SRAM_REGISTER);
-  Wire.write(a.a8[1]);
-  Wire.write(a.a8[0]);
-  Wire.endTransmission();
+  constexpr uint16_t MAX_I2C_CHUNK = 32;
+  uint16_t offset = 0;
+  while (offset < size) {
+    uint16_t chunk = size - offset;
+    if (chunk > MAX_I2C_CHUNK) chunk = MAX_I2C_CHUNK;
+    uint16_t addr = address + offset;
+    Wire.beginTransmission(this->SRAM_REGISTER);
+    Wire.write((uint8_t)(addr >> 8));
+    Wire.write((uint8_t)(addr & 0xFF));
+    if (Wire.endTransmission() != 0) return;
 
-  Wire.requestFrom(this->SRAM_REGISTER, size);
-  for (uint16_t i = 0; i < size; i++) {
-    values[i] = Wire.read();
+    uint16_t got = Wire.requestFrom(this->SRAM_REGISTER, (uint8_t)chunk);
+    for (uint16_t i = 0; i < got && Wire.available(); i++) {
+      values[offset + i] = Wire.read();
+    }
+    offset += chunk;
   }
-  Wire.endTransmission();
 #endif
 }

@@ -65,7 +65,8 @@ void onBLE_DataReceived(const uint8_t* data, size_t len,
 
   // Parse input
   static String serial_str = "";
-  
+  constexpr size_t MAX_BLE_CMD_LEN = 256;
+
   // Each pass try to complete input from available
   ii = 0;
   while (ii < len) {
@@ -75,26 +76,20 @@ void onBLE_DataReceived(const uint8_t* data, size_t len,
     // if the incoming character to finish, add a ';' and append to cp.inp_str
     if (is_finished(in_char)) {
       serial_str += ';';
-      
-      // Wait briefly if cp.inp_token is locked by another thread
-      int attempts = 0;
-      while (cp.inp_token && attempts < 50) {
-        delay(1);
-        attempts++;
+      {
+        ScopedMutexLock lock(inp_mutex);
+        add_verify(&cp.inp_str, serial_str);
       }
-      
-      cp.inp_token = true;
-      add_verify(&cp.inp_str, serial_str);
       sendTxBuf(String::format("add_verified %s\n", serial_str.c_str()), true, true);
-      cp.inp_token = false;
-      
       serial_str = "";
     } else if (in_char == '\r') {
       Serial.printf("\n");  // scroll user terminal
-    } else if (in_char == '\b' && serial_str.length()) {
-      Serial.printf("\b \b");                      // scroll user terminal
-      serial_str.remove(serial_str.length() - 1);  // backspace
-    } else {
+    } else if (in_char == '\b') {
+      if (serial_str.length()) {
+        Serial.printf("\b \b");                      // scroll user terminal
+        serial_str.remove(serial_str.length() - 1);  // backspace
+      }
+    } else if (serial_str.length() < MAX_BLE_CMD_LEN) {
       serial_str += in_char;  // process new valid character
     }
   }

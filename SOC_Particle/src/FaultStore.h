@@ -25,7 +25,8 @@
 #include "./hardware/SerialRAM.h"
 #include "Battery.h"
 
-String time_long_2_str(const time_t current_time, char* tempStr);
+String time_long_2_str(const time_t current_time, char* tempStr,
+                       const size_t bufSize);
 
 // SRAM retention summary
 struct Flt_st {

@@ -35,7 +35,13 @@ extern SavedPars sp;  // Various parameters to be static at system level and
 // Check for heap fragmentation during String += operation
 // Use pointer to be sure not to miss the final assignment effect
 void add_verify(String* src, const String addend) {
-  int src_len = src->length();
+  if (src == nullptr) return;
+  constexpr size_t MAX_QUEUE_LEN = 2048;
+  size_t src_len = src->length();
+  if (src_len + addend.length() > MAX_QUEUE_LEN) {
+    Serial.printf("\n**QUEUE CAP (%u)**\n", (unsigned)MAX_QUEUE_LEN);
+    return;
+  }
   *src += addend;
   if (src->length() != (src_len + addend.length())) {
     Serial.printf("\n\n\n\n**FRAG**\n\n\n\n");
@@ -132,8 +138,8 @@ void debug_q(BatteryMonitor* Mon, Sensors* Sen) {
       "dq_inf/dq_abs%10.1f/%10.1f %8.4f coul_eff*=%9.6f, DAB+=%9.6f\nDQn%10.1f "
       "Tn%10.1f DQp%10.1f Tp%10.1f\n",
       Mon->delta_q_inf(), Mon->delta_q_abs(),
-      Mon->delta_q_inf() / Mon->delta_q_abs(),
-      -Mon->delta_q_neg() / Mon->delta_q_pos(),
+      Mon->delta_q_inf() / nice_zero(Mon->delta_q_abs(), 1e-6),
+      -Mon->delta_q_neg() / nice_zero(Mon->delta_q_pos(), 1e-6),
       -(Mon->delta_q_neg() + Mon->delta_q_pos()) /
           nice_zero(Mon->time_neg() + Mon->time_pos(), 1e-6),
       Mon->delta_q_neg(), Mon->time_neg(), Mon->delta_q_pos(), Mon->time_pos());
@@ -199,8 +205,8 @@ void debug_qs(BatteryMonitor* Mon, Sensors* Sen) {
       String::format(
           "Selection:\n %d  Amp->bare\n %d  NoAmp->bare\n %d  ib diff fail\n "
           "%d  wrap hi fail\n %d  wrap lo fail\n %d  wrap volt fail\n %d  cc "
-          "diff fail\n %d  sp.ib_force()\n %d  vb fail\n %d  Tb fail %d Tc fail"
-          " %d \n",
+          "diff fail\n %d  sp.ib_force()\n %d  vb fail\n %d  Tb fail\n %d  Tc "
+          "fail\n",
           Sen->ShuntAmp->bare_shunt(), Sen->ShuntNoAmp->bare_shunt(),
           Sen->Flt->ib_diff_fa(), Sen->Flt->wrap_hi_fa(),
           Sen->Flt->wrap_lo_fa(), Sen->Flt->wrap_vb_fa(),

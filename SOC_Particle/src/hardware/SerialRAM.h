@@ -15,6 +15,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <type_traits>
 
 const uint16_t MAX_EERAM = 0x07FF;
 
@@ -25,11 +26,12 @@ typedef union {
 
 class SerialRAM {
  private:
-  int8_t SRAM_REGISTER;
-  int8_t CONTROL_REGISTER;
+  uint8_t SRAM_REGISTER;
+  uint8_t CONTROL_REGISTER;
   uint8_t readControlRegister();
 
  public:
+  SerialRAM() : SRAM_REGISTER(0x50), CONTROL_REGISTER(0x18) {}
   void begin(const uint8_t a0, const uint8_t a1);
   uint8_t write(const uint16_t address, const uint8_t value);
   uint8_t read(const uint16_t address);
@@ -45,6 +47,8 @@ class SerialRAM {
   //  External_EEPROM_Arduino_Library/blob/master/src/SparkFun_External_EEPROM.h
   template <typename T>
   T& get(uint16_t idx, T& t) {
+    static_assert(std::is_trivially_copyable<T>::value,
+                  "SerialRAM::get requires a trivially copyable type");
 #if !defined(HDWE_BARE)
     uint8_t* ptr = (uint8_t*)&t;
     read(idx, ptr, sizeof(T));  // Address, data, sizeOfData
@@ -57,6 +61,8 @@ class SerialRAM {
   template <typename T>
   const T& put(uint16_t idx, const T& t)  // Address, data
   {
+    static_assert(std::is_trivially_copyable<T>::value,
+                  "SerialRAM::put requires a trivially copyable type");
 #if !defined(HDWE_BARE)
     const uint8_t* ptr = (const uint8_t*)&t;
     write(idx, ptr, sizeof(T));  // Address, data, sizeOfData

@@ -42,6 +42,7 @@
 namespace {
 
 inline double clamp_d(double v, double lo, double hi) {
+  if (!isfinite(v)) return lo;
   if (v < lo) return lo;
   if (v > hi) return hi;
   return v;
@@ -200,6 +201,7 @@ bool AdaptiveVocTable::observe(double soc, double tb_f, double voc_obs,
   }
   const double x_in = soc + dx_;
   const double y_in = tb_f + dy_;
+  if (!isfinite(x_in) || !isfinite(y_in)) return false;
   if (x_in < x_[0] - 0.05 || x_in > x_[n1_ - 1] + 0.05) return false;
   if (voc_obs < VOC_LEARN_V_MIN || voc_obs > VOC_LEARN_V_MAX) return false;
 
@@ -246,10 +248,11 @@ bool AdaptiveVocTable::observe(double soc, double tb_f, double voc_obs,
 
   double sw = 0.0;
   for (int u = 0; u < nu; u++) sw += uw[u] * uw[u];
-  if (sw <= 1e-9) return false;
+  if (!isfinite(sw) || sw <= 1e-9) return false;
 
   // Prediction residual (Huber-clipped to reject glitches)
   const double v_hat = interp_learned(soc, tb_f);
+  if (!isfinite(v_hat)) return false;
   const double e_raw = voc_obs - v_hat;
   const double e = clamp_d(e_raw, -max_step_err_, max_step_err_);
 
@@ -390,6 +393,7 @@ uint32_t AdaptiveVocTable::compute_data_crc(const float* v_buf,
 }
 
 void AdaptiveVocTable::ensure_parent_dir(const char* path) const {
+  if (path == nullptr) return;
   const char* slash = strrchr(path, '/');
   if (!slash || slash == path) return;
   char dir[64];
@@ -401,10 +405,12 @@ void AdaptiveVocTable::ensure_parent_dir(const char* path) const {
 }
 
 bool AdaptiveVocTable::save(const char* path, const char* tmp_path) {
+  if (path == nullptr || tmp_path == nullptr) return false;
   const size_t total = static_cast<size_t>(n1_) * static_cast<size_t>(n2_);
   if (total == 0) return false;
 
   float* v_buf = new float[total];
+  if (v_buf == nullptr) return false;
   for (size_t k = 0; k < total; k++) {
     v_buf[k] = static_cast<float>(v_learned_[k]);
   }
@@ -458,6 +464,7 @@ bool AdaptiveVocTable::load(const char* path) {
   const size_t total = static_cast<size_t>(n1_) * static_cast<size_t>(n2_);
   if (total == 0) return false;
 
+  if (path == nullptr) return false;
   int fd = open(path, O_RDONLY);
   if (fd < 0) {
     return false;  // Not yet saved (expected on first boot)
@@ -471,7 +478,8 @@ bool AdaptiveVocTable::load(const char* path) {
 
   if (hdr.magic != FILE_MAGIC || hdr.version != FILE_VERSION ||
       hdr.mod_code != mod_code_ || hdr.n_s != n1_ || hdr.m_t != n2_ ||
-      hdr.grid_crc != compute_grid_crc() || hdr.mode > VOC_LEARN_FROZEN) {
+      hdr.grid_crc != compute_grid_crc() || hdr.mode > VOC_LEARN_FROZEN ||
+      !isfinite(hdr.obs_time_s) || hdr.obs_time_s < 0.0f) {
     close(fd);
     VOC_PRINTF(
         "AdaptiveVocTable::load mismatch/invalid header (keeping prior)\n");
@@ -480,6 +488,12 @@ bool AdaptiveVocTable::load(const char* path) {
 
   float* v_buf = new float[total];
   float* n_buf = new float[total];
+  if (v_buf == nullptr || n_buf == nullptr) {
+    delete[] v_buf;
+    delete[] n_buf;
+    close(fd);
+    return false;
+  }
   const bool ok = read_all(fd, v_buf, total * sizeof(float)) &&
                   read_all(fd, n_buf, total * sizeof(float));
   close(fd);
@@ -494,7 +508,8 @@ bool AdaptiveVocTable::load(const char* path) {
   // Validate bounds before committing
   for (size_t k = 0; k < total; k++) {
     if (!isfinite(v_buf[k]) || v_buf[k] < VOC_LEARN_V_MIN ||
-        v_buf[k] > VOC_LEARN_V_MAX || !isfinite(n_buf[k]) || n_buf[k] < 0.0f) {
+        v_buf[k] > VOC_LEARN_V_MAX || !isfinite(n_buf[k]) || n_buf[k] < 0.0f ||
+        n_buf[k] > max_weight_) {
       delete[] v_buf;
       delete[] n_buf;
       VOC_PRINTF("AdaptiveVocTable::load corrupt node (keeping prior)\n");
@@ -519,6 +534,7 @@ bool AdaptiveVocTable::load(const char* path) {
 }
 
 bool AdaptiveVocTable::erase_file(const char* path) {
+  if (path == nullptr) return false;
   const int rc = unlink(path);
   loaded_from_flash_ = false;
   return (rc == 0 || errno == ENOENT);

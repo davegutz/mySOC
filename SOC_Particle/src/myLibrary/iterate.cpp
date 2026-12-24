@@ -16,7 +16,9 @@ extern CommandPars cp;   // Various parameters shared at system level
 
 // class Iterator
 // constructors
-Iterator::Iterator() {}
+Iterator::Iterator()
+    : count_(0), desc_(""), de_(0), des_(0), dx_(0), e_(0), ep_(0),
+      limited_(false), x_(0), xmax_(0), xmin_(0), xp_(0) {}
 Iterator::Iterator(const String desc)
     : count_(0), desc_(desc), de_(0), des_(0), dx_(0), e_(0), ep_(0),
       limited_(false), x_(0), xmax_(0), xmin_(0), xp_(0) {}

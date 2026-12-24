@@ -32,36 +32,54 @@ extern SavedPars sp;  // Various parameters to be static at system level and
 
 // class StateSpace
 // constructors
-StateSpace::StateSpace() {}
+StateSpace::StateSpace()
+    : dt_(0), A_(nullptr), B_(nullptr), C_(nullptr), D_(nullptr), x_(nullptr),
+      x_past_(nullptr), x_dot_(nullptr), u_(nullptr), y_(nullptr), n_(0), p_(0),
+      q_(0), AinvB_(nullptr) {}
 StateSpace::StateSpace(double* A, double* B, double* C, double* D,
                        const int8_t n, const int8_t p, const int8_t q)
-    : dt_(0), A_(A), B_(B), C_(C), D_(D), n_(n), p_(p), q_(q) {
-  x_ = new double[n_];
-  x_dot_ = new double[n_];
-  x_past_ = new double[n_];
-  u_ = new double[p_];
-  y_ = new double[q_];
-  if (n_ == 2 && p_ == 2) {
+    : dt_(0), A_(A), B_(B), C_(C), D_(D), x_(nullptr), x_past_(nullptr),
+      x_dot_(nullptr), u_(nullptr), y_(nullptr), n_(n > 0 ? n : 0),
+      p_(p > 0 ? p : 0), q_(q > 0 ? q : 0), AinvB_(nullptr) {
+  if (n_ <= 0 || p_ <= 0 || q_ <= 0) return;
+  x_ = new double[n_]();
+  x_dot_ = new double[n_]();
+  x_past_ = new double[n_]();
+  u_ = new double[p_]();
+  y_ = new double[q_]();
+  if (n_ == 2 && p_ == 2 && A_ != nullptr && B_ != nullptr) {
     double Adet = A_[0] * A_[3] - A_[1] * A_[2];
-    double* mAinv_ = new double[n * n];
-    AinvB_ = new double[n * n];
+    double* mAinv_ = new double[n_ * n_]();
+    AinvB_ = new double[n_ * p_]();
     mAinv_[0] = A_[3] / Adet;
     mAinv_[1] = -A_[1] / Adet;
     mAinv_[2] = -A_[2] / Adet;
     mAinv_[3] = A_[0] / Adet;
-    mulmat(mAinv_, B_, AinvB_, n, n, p);
+    mulmat(mAinv_, B_, AinvB_, n_, n_, p_);
+    delete[] mAinv_;
   }
 }
-StateSpace::~StateSpace() {}
+StateSpace::~StateSpace() {
+  delete[] x_;
+  delete[] x_dot_;
+  delete[] x_past_;
+  delete[] u_;
+  delete[] y_;
+  delete[] AinvB_;
+}
 
 // operators
 
 // functions
 // xdot <- A@x + B@u
 void StateSpace::calc_x_dot(double* u) {
+  constexpr int MAX_SS_DIM = 16;
+  if (u == nullptr || n_ <= 0 || p_ <= 0 || n_ > MAX_SS_DIM || x_ == nullptr ||
+      x_dot_ == nullptr || u_ == nullptr || A_ == nullptr || B_ == nullptr)
+    return;
   int i;
-  double AX[n_];
-  double BU[n_];
+  double AX[MAX_SS_DIM];
+  double BU[MAX_SS_DIM];
   for (i = 0; i < p_; i++) u_[i] = u[i];
   mulmat(A_, x_, AX, n_, n_, 1);
   mulmat(B_, u_, BU, n_, p_, 1);
@@ -88,10 +106,11 @@ void StateSpace::init_state_space(double* u) {
 // Pretty print matrix
 void StateSpace::pretty_print_mat(const String name, const uint8_t n,
                                   const uint8_t m, double* A) {
+  if (A == nullptr) return;
   Serial.printf("   %s =  [", name.c_str());
   for (int i = 0; i < n; i++) {
     for (int j = 0; j < m; j++) {
-      Serial.printf("%10.6f", A[i * n + j]);
+      Serial.printf("%10.6f", A[i * m + j]);
       if (j == m - 1) {
         if (i == n - 1)
           Serial.printf("];\n");
@@ -140,28 +159,36 @@ void StateSpace::pretty_print(void) {
 // Scale elements as requested
 void StateSpace::insert_A(const uint8_t i, const uint8_t j,
                           const double value) {
+  if (A_ == nullptr || i >= (uint8_t)n_ || j >= (uint8_t)n_) return;
   A_[i * n_ + j] = value;
 }
 void StateSpace::insert_B(const uint8_t i, const uint8_t j,
                           const double value) {
-  B_[i * n_ + j] = value;
+  if (B_ == nullptr || i >= (uint8_t)n_ || j >= (uint8_t)p_) return;
+  B_[i * p_ + j] = value;
 }
 void StateSpace::insert_C(const uint8_t i, const uint8_t j,
                           const double value) {
-  C_[i * q_ + j] = value;
+  if (C_ == nullptr || i >= (uint8_t)q_ || j >= (uint8_t)n_) return;
+  C_[i * n_ + j] = value;
 }
 void StateSpace::insert_D(const uint8_t i, const uint8_t j,
                           const double value) {
-  D_[i * q_ + j] = value;
+  if (D_ == nullptr || i >= (uint8_t)q_ || j >= (uint8_t)p_) return;
+  D_[i * p_ + j] = value;
 }
 
 // y <- C@x + D@u
 // Backward Euler integration of x
 void StateSpace::update(const double dt) {
+  constexpr int MAX_SS_DIM = 16;
+  if (n_ <= 0 || p_ <= 0 || q_ <= 0 || q_ > MAX_SS_DIM || x_ == nullptr ||
+      y_ == nullptr || C_ == nullptr || D_ == nullptr)
+    return;
   int i;
   dt_ = dt;
-  double CX[q_];
-  double DU[q_];
+  double CX[MAX_SS_DIM];
+  double DU[MAX_SS_DIM];
   for (i = 0; i < n_; i++) {
     x_past_[i] = x_[i];
     x_[i] += x_dot_[i] * dt_;

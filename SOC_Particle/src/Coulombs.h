@@ -37,7 +37,7 @@ class Coulombs {
   Coulombs(double* sp_delta_q, const double q_cap_rated,
            const double s_coul_eff, const float dx_voc, const float dy_voc,
            const float dz_voc);
-  ~Coulombs();
+  virtual ~Coulombs();
   void apply_cap_scale(const double scale);
   void apply_delta_q(const double delta_q);
   void apply_delta_q_t(const bool reset);

@@ -31,7 +31,9 @@ class StateSpace {
   StateSpace();
   StateSpace(double* A, double* B, double* C, double* D, const int8_t n,
              const int8_t p, const int8_t q);
-  ~StateSpace();
+  virtual ~StateSpace();
+  StateSpace(const StateSpace&) = delete;
+  StateSpace& operator=(const StateSpace&) = delete;
   // operators
   // functions
   void calc_x_dot(double* u);
@@ -47,7 +49,10 @@ class StateSpace {
   void insert_B(const uint8_t i, const uint8_t j, const double value);
   void insert_C(const uint8_t i, const uint8_t j, const double value);
   void insert_D(const uint8_t i, const uint8_t j, const double value);
-  double y(int i) { return (y_[i]); };
+  double y(int i) {
+    if (y_ == nullptr || i < 0 || i >= q_) return 0.0;
+    return (y_[i]);
+  };
 
  protected:
   double dt_;       // Saved update time

@@ -32,6 +32,10 @@ void sendTxBuf(const String& txBuf, const bool sendSerial, const bool sendBLE);
 
 extern PrinterPars pr;  // Print buffer
 #include <algorithm>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 typedef void (*fptr)();
 
@@ -41,22 +45,25 @@ typedef void (*fptr)();
 */
 class Variable {
  public:
-  Variable() {}
+  Variable()
+      : rP_(nullptr), is_eeram_(false), check_for_off_on_init_(false),
+        success_(false) {
+    addr_.a16 = 0;
+  }
 
   Variable(const String& prefix, const String& code, SerialRAM* ram,
            const String& description, const String& units,
-           const bool check_for_off_on_init = true) {
+           const bool check_for_off_on_init = true)
+      : rP_(ram), is_eeram_(ram != NULL),
+        check_for_off_on_init_(check_for_off_on_init), success_(false) {
+    addr_.a16 = 0;
     prefix_ = prefix;
     code_ = code;
     description_ = description.substring(0, 20);
     units_ = units.substring(0, 10);
-    check_for_off_on_init_ = check_for_off_on_init;
-    is_eeram_ = !(ram == NULL);
-    rP_ = ram;
-    // app_ = app;
   }
 
-  ~Variable() {}
+  virtual ~Variable() {}
 
   String code() { return code_; }
   const char* description() { return description_.c_str(); }
@@ -99,7 +106,7 @@ class Variable {
 
 class BooleanV : public Variable {
  public:
-  BooleanV() {}
+  BooleanV() : val_(nullptr), min_(false), max_(true), default_(false), sram_(false) {}
 
   BooleanV(const String& prefix, const String& code, SerialRAM* ram,
            const String& description, const String& units, const bool min,
@@ -110,8 +117,8 @@ class BooleanV : public Variable {
     max_ = max;
     val_ = store;
     default_ = (std::max)((std::min)(_default, max_), min_);
-    sram_ = *val_;
-    if (check_for_off_on_init_) check_set_put(*val_);
+    sram_ = (val_ != nullptr) ? *val_ : default_;
+    if (check_for_off_on_init_ && !is_eeram_ && val_ != nullptr) check_set_put(*val_);
   }
 
   ~BooleanV() {}
@@ -147,7 +154,9 @@ class BooleanV : public Variable {
   }
 
   virtual bool is_corrupt() {
-    bool corrupt = *val_ > max_ || *val_ < min_;
+    uint8_t raw = 0;
+    if (val_ != nullptr) memcpy(&raw, val_, sizeof(raw));
+    bool corrupt = (raw > 1) || (raw > (uint8_t)max_) || (raw < (uint8_t)min_);
     if (corrupt)
       sendTxBuf(String::format("\n%s %s corrupt", code_.c_str(),
                                description_.c_str()),
@@ -160,7 +169,7 @@ class BooleanV : public Variable {
   virtual bool off_nominal() { return *val_ != default_; }
 
   void print_str() {
-    sprintf(pr.buff, " %-20s %9d -> %9d, %10s (%s%-2s)", description_.c_str(),
+    snprintf(pr.buff, sizeof(pr.buff), " %-20s %9d -> %9d, %10s (%s%-2s)", description_.c_str(),
             default_, *val_, units_.c_str(), prefix_.c_str(), code_.c_str());
   }
 
@@ -170,7 +179,7 @@ class BooleanV : public Variable {
   }
 
   void print_help_str() {
-    sprintf(pr.buff, "%s%-2s= %6d: (%-6d-%6d) [%6d] %s, %s", prefix_.c_str(),
+    snprintf(pr.buff, sizeof(pr.buff), "%s%-2s= %6d: (%-6d-%6d) [%6d] %s, %s", prefix_.c_str(),
             code_.c_str(), *val_, min_, max_, default_, description_.c_str(),
             units_.c_str());
   }
@@ -184,8 +193,16 @@ class BooleanV : public Variable {
     print();
     if (str == "")
       success_ = print_nominalize();
-    else
-      success_ = check_set_put(str.toInt());
+    else {
+      long parsed = str.toInt();
+      if (parsed < (long)min_ || parsed > (long)max_) {
+        Serial.printf("%s %s set:: out range %ld (%d, %d)\n", code_.c_str(),
+                      description_.c_str(), parsed, (int)min_, (int)max_);
+        success_ = false;
+      } else {
+        success_ = check_set_put(parsed != 0);
+      }
+    }
     print();
     return success_;
   }
@@ -212,7 +229,7 @@ class BooleanV : public Variable {
 
 class DoubleV : public Variable {
  public:
-  DoubleV() {}
+  DoubleV() : val_(nullptr), default_(0.), min_(0.), max_(0.), sram_(0.) {}
 
   DoubleV(const String& prefix, const String& code, SerialRAM* ram,
           const String& description, const String& units, const double min,
@@ -223,18 +240,17 @@ class DoubleV : public Variable {
     max_ = max;
     val_ = store;
     default_ = (std::max)((std::min)(_default, max_), min_);
-    sram_ = *val_;
-    if (check_for_off_on_init_) check_set_put(*val_);
+    sram_ = (val_ != nullptr) ? *val_ : default_;
+    if (check_for_off_on_init_ && !is_eeram_ && val_ != nullptr) check_set_put(*val_);
   }
 
   ~DoubleV() {}
   virtual uint16_t eeram_size() override { return sizeof(double); }
 
   bool check_set_put(double val) {
-    if (val > max_ || val < min_) {
-      if (val > max_ || val < min_)
-        Serial.printf("%s %s set:: out range %7.3f (%7.3f, %7.3f)\n",
-                      code_.c_str(), description_.c_str(), val, min_, max_);
+    if (!isfinite(val) || val > max_ || val < min_) {
+      Serial.printf("%s %s set:: out range %7.3f (%7.3f, %7.3f)\n",
+                    code_.c_str(), description_.c_str(), val, min_, max_);
       return false;
     } else {
       *val_ = val;
@@ -264,7 +280,7 @@ class DoubleV : public Variable {
   }
 
   virtual bool is_corrupt() {
-    bool corrupt = *val_ > max_ || *val_ < min_;
+    bool corrupt = !isfinite(*val_) || *val_ > max_ || *val_ < min_;
     if (description_ == "Bias Vb sensor" && abs(*val_ - 0.000703) < 1e-5)
       corrupt = true;
     if (corrupt)
@@ -279,7 +295,7 @@ class DoubleV : public Variable {
   virtual bool off_nominal() { return abs(*val_ - default_) > 1e-4; }
 
   void print_str() {
-    sprintf(pr.buff, " %-20s %9.1f -> %9.1f, %10s (%s%-2s)",
+    snprintf(pr.buff, sizeof(pr.buff), " %-20s %9.1f -> %9.1f, %10s (%s%-2s)",
             description_.c_str(), default_, *val_, units_.c_str(),
             prefix_.c_str(), code_.c_str());
   }
@@ -290,7 +306,7 @@ class DoubleV : public Variable {
   }
 
   void print_help_str() {
-    sprintf(pr.buff, "%s%-2s= %6.1f: (%-6.1f-%6.1f) [%6.1f] %s, %s",
+    snprintf(pr.buff, sizeof(pr.buff), "%s%-2s= %6.1f: (%-6.1f-%6.1f) [%6.1f] %s, %s",
             prefix_.c_str(), code_.c_str(), *val_, min_, max_, default_,
             description_.c_str(), units_.c_str());
   }
@@ -332,7 +348,7 @@ class DoubleV : public Variable {
 
 class FloatV : public Variable {
  public:
-  FloatV() {}
+  FloatV() : val_(nullptr), default_(0.f), min_(0.f), max_(0.f), sram_(0.f) {}
 
   FloatV(const String& prefix, const String& code, SerialRAM* ram,
          const String& description, const String& units, const float min,
@@ -343,18 +359,17 @@ class FloatV : public Variable {
     max_ = max;
     val_ = store;
     default_ = (std::max)((std::min)(_default, max_), min_);
-    sram_ = *val_;
-    if (check_for_off_on_init_) check_set_put(*val_);
+    sram_ = (val_ != nullptr) ? *val_ : default_;
+    if (check_for_off_on_init_ && !is_eeram_ && val_ != nullptr) check_set_put(*val_);
   }
 
   ~FloatV() {}
   virtual uint16_t eeram_size() override { return sizeof(float); }
 
   bool check_set_put(float val) {
-    if (val > max_ || val < min_) {
-      if (val > max_ || val < min_)
-        Serial.printf("%s %s set:: out range %7.3f (%7.3f, %7.3f)\n",
-                      code_.c_str(), description_.c_str(), val, min_, max_);
+    if (!isfinite(val) || val > max_ || val < min_) {
+      Serial.printf("%s %s set:: out range %7.3f (%7.3f, %7.3f)\n",
+                    code_.c_str(), description_.c_str(), val, min_, max_);
       return false;
     } else {
       *val_ = val;
@@ -384,7 +399,7 @@ class FloatV : public Variable {
   }
 
   virtual bool is_corrupt() {
-    bool corrupt = *val_ > max_ || *val_ < min_;
+    bool corrupt = !isfinite(*val_) || *val_ > max_ || *val_ < min_;
     if (description_ == "Bias Vb sensor" && abs(*val_ - 0.000703) < 1e-5)
       corrupt = true;
     if (corrupt)
@@ -399,7 +414,7 @@ class FloatV : public Variable {
   virtual bool off_nominal() { return abs(*val_ - default_) > 1e-4; }
 
   void print_str() {
-    sprintf(pr.buff, " %-20s %9.3g -> %9.3g, %10s (%s%-2s)",
+    snprintf(pr.buff, sizeof(pr.buff), " %-20s %9.3g -> %9.3g, %10s (%s%-2s)",
             description_.c_str(), default_, *val_, units_.c_str(),
             prefix_.c_str(), code_.c_str());
   }
@@ -410,7 +425,7 @@ class FloatV : public Variable {
   }
 
   void print_help_str() {
-    sprintf(pr.buff, "%s%-2s= %6.3g: (%-6.3g-%6.3g) [%6.3g] %s, %s",
+    snprintf(pr.buff, sizeof(pr.buff), "%s%-2s= %6.3g: (%-6.3g-%6.3g) [%6.3g] %s, %s",
             prefix_.c_str(), code_.c_str(), *val_, min_, max_, default_,
             description_.c_str(), units_.c_str());
   }
@@ -452,7 +467,7 @@ class FloatV : public Variable {
 
 class IntV : public Variable {
  public:
-  IntV() {}
+  IntV() : val_(nullptr), min_(0), max_(0), default_(0), sram_(0) {}
 
   IntV(const String& prefix, const String& code, SerialRAM* ram,
        const String& description, const String& units, const int min,
@@ -463,8 +478,8 @@ class IntV : public Variable {
     max_ = max;
     val_ = store;
     default_ = (std::max)((std::min)(_default, max_), min_);
-    sram_ = *val_;
-    if (check_for_off_on_init_) check_set_put(*val_);
+    sram_ = (val_ != nullptr) ? *val_ : default_;
+    if (check_for_off_on_init_ && !is_eeram_ && val_ != nullptr) check_set_put(*val_);
   }
 
   ~IntV() {}
@@ -504,7 +519,9 @@ class IntV : public Variable {
   }
 
   virtual bool is_corrupt() {
-    bool corrupt = *val_ > max_ || *val_ < min_;
+    uint8_t raw = 0;
+    if (val_ != nullptr) memcpy(&raw, val_, sizeof(raw));
+    bool corrupt = (raw > 1) || (raw > (uint8_t)max_) || (raw < (uint8_t)min_);
     if (corrupt)
       sendTxBuf(String::format("\n%s %s corrupt", code_.c_str(),
                                description_.c_str()),
@@ -517,7 +534,7 @@ class IntV : public Variable {
   virtual bool off_nominal() { return *val_ != default_; }
 
   void print_str() {
-    sprintf(pr.buff, " %-20s %9d -> %9d, %10s (%s%-2s)", description_.c_str(),
+    snprintf(pr.buff, sizeof(pr.buff), " %-20s %9d -> %9d, %10s (%s%-2s)", description_.c_str(),
             default_, *val_, units_.c_str(), prefix_.c_str(), code_.c_str());
   }
   void print() {
@@ -526,7 +543,7 @@ class IntV : public Variable {
   }
 
   void print_help_str() {
-    sprintf(pr.buff, "%s%-2s= %6d: (%-6d-%6d) [%6d] %s, %s", prefix_.c_str(),
+    snprintf(pr.buff, sizeof(pr.buff), "%s%-2s= %6d: (%-6d-%6d) [%6d] %s, %s", prefix_.c_str(),
             code_.c_str(), *val_, min_, max_, default_, description_.c_str(),
             units_.c_str());
   }
@@ -540,8 +557,16 @@ class IntV : public Variable {
     print();
     if (str == "")
       success_ = print_nominalize();
-    else
-      success_ = check_set_put(str.toInt());
+    else {
+      long parsed = str.toInt();
+      if (parsed < (long)min_ || parsed > (long)max_) {
+        Serial.printf("%s %s set:: out range %ld (%d, %d)\n", code_.c_str(),
+                      description_.c_str(), parsed, (int)min_, (int)max_);
+        success_ = false;
+      } else {
+        success_ = check_set_put((int)parsed);
+      }
+    }
     print();
     return success_;
   }
@@ -568,7 +593,7 @@ class IntV : public Variable {
 
 class Int8tV : public Variable {
  public:
-  Int8tV() {}
+  Int8tV() : val_(nullptr), min_(0), max_(0), default_(0), sram_(0) {}
 
   Int8tV(const String& prefix, const String& code, SerialRAM* ram,
          const String& description, const String& units, const int8_t min,
@@ -579,8 +604,8 @@ class Int8tV : public Variable {
     max_ = max;
     val_ = store;
     default_ = (std::max)((std::min)(_default, max_), min_);
-    sram_ = *val_;
-    if (check_for_off_on_init_) check_set_put(*val_);
+    sram_ = (val_ != nullptr) ? *val_ : default_;
+    if (check_for_off_on_init_ && !is_eeram_ && val_ != nullptr) check_set_put(*val_);
   }
 
   ~Int8tV() {}
@@ -620,7 +645,9 @@ class Int8tV : public Variable {
   }
 
   virtual bool is_corrupt() {
-    bool corrupt = *val_ > max_ || *val_ < min_;
+    uint8_t raw = 0;
+    if (val_ != nullptr) memcpy(&raw, val_, sizeof(raw));
+    bool corrupt = (raw > 1) || (raw > (uint8_t)max_) || (raw < (uint8_t)min_);
     if (corrupt)
       sendTxBuf(String::format("\n%s %s corrupt", code_.c_str(),
                                description_.c_str()),
@@ -633,7 +660,7 @@ class Int8tV : public Variable {
   virtual bool off_nominal() { return *val_ != default_; }
 
   void print_str() {
-    sprintf(pr.buff, " %-20s %9d -> %9d, %10s (%s%-2s)", description_.c_str(),
+    snprintf(pr.buff, sizeof(pr.buff), " %-20s %9d -> %9d, %10s (%s%-2s)", description_.c_str(),
             default_, *val_, units_.c_str(), prefix_.c_str(), code_.c_str());
   }
 
@@ -643,7 +670,7 @@ class Int8tV : public Variable {
   }
 
   void print_help_str() {
-    sprintf(pr.buff, "%s%-2s= %6d: (%-6d-%6d) [%6d] %s, %s", prefix_.c_str(),
+    snprintf(pr.buff, sizeof(pr.buff), "%s%-2s= %6d: (%-6d-%6d) [%6d] %s, %s", prefix_.c_str(),
             code_.c_str(), *val_, min_, max_, default_, description_.c_str(),
             units_.c_str());
   }
@@ -657,8 +684,16 @@ class Int8tV : public Variable {
     print();
     if (str == "")
       success_ = print_nominalize();
-    else
-      success_ = check_set_put(str.toInt());
+    else {
+      long parsed = str.toInt();
+      if (parsed < (long)min_ || parsed > (long)max_) {
+        Serial.printf("%s %s set:: out range %ld (%d, %d)\n", code_.c_str(),
+                      description_.c_str(), parsed, (int)min_, (int)max_);
+        success_ = false;
+      } else {
+        success_ = check_set_put((int8_t)parsed);
+      }
+    }
     print();
     return success_;
   }
@@ -685,7 +720,7 @@ class Int8tV : public Variable {
 
 class Uint16tV : public Variable {
  public:
-  Uint16tV() {}
+  Uint16tV() : val_(nullptr), min_(0), max_(0), default_(0), sram_(0) {}
 
   Uint16tV(const String& prefix, const String& code, SerialRAM* ram,
            const String& description, const String& units, const uint16_t min,
@@ -696,8 +731,8 @@ class Uint16tV : public Variable {
     max_ = max;
     val_ = store;
     default_ = (std::max)((std::min)(_default, max_), min_);
-    sram_ = *val_;
-    if (check_for_off_on_init_) check_set_put(*val_);
+    sram_ = (val_ != nullptr) ? *val_ : default_;
+    if (check_for_off_on_init_ && !is_eeram_ && val_ != nullptr) check_set_put(*val_);
   }
 
   ~Uint16tV() {}
@@ -750,7 +785,7 @@ class Uint16tV : public Variable {
   virtual bool off_nominal() { return *val_ != default_; }
 
   void print_str() {
-    sprintf(pr.buff, " %-20s %9d -> %9d, %10s (%s%-2s)", description_.c_str(),
+    snprintf(pr.buff, sizeof(pr.buff), " %-20s %9d -> %9d, %10s (%s%-2s)", description_.c_str(),
             default_, *val_, units_.c_str(), prefix_.c_str(), code_.c_str());
   }
 
@@ -760,7 +795,7 @@ class Uint16tV : public Variable {
   }
 
   void print_help_str() {
-    sprintf(pr.buff, "%s%-2s= %6d: (%-6d-%6d) [%6d] %s, %s", prefix_.c_str(),
+    snprintf(pr.buff, sizeof(pr.buff), "%s%-2s= %6d: (%-6d-%6d) [%6d] %s, %s", prefix_.c_str(),
             code_.c_str(), *val_, min_, max_, default_, description_.c_str(),
             units_.c_str());
   }
@@ -774,8 +809,16 @@ class Uint16tV : public Variable {
     print();
     if (str == "")
       success_ = print_nominalize();
-    else
-      success_ = check_set_put(str.toInt());
+    else {
+      long parsed = str.toInt();
+      if (parsed < (long)min_ || parsed > (long)max_) {
+        Serial.printf("%s %s set:: out range %ld (%d, %d)\n", code_.c_str(),
+                      description_.c_str(), parsed, (int)min_, (int)max_);
+        success_ = false;
+      } else {
+        success_ = check_set_put((uint16_t)parsed);
+      }
+    }
     print();
     return success_;
   }
@@ -802,7 +845,7 @@ class Uint16tV : public Variable {
 
 class Uint8tV : public Variable {
  public:
-  Uint8tV() {}
+  Uint8tV() : val_(nullptr), min_(0), max_(0), default_(0), sram_(0) {}
 
   Uint8tV(const String& prefix, const String& code, SerialRAM* ram,
           const String& description, const String& units, const uint8_t min,
@@ -813,8 +856,8 @@ class Uint8tV : public Variable {
     max_ = max;
     val_ = store;
     default_ = (std::max)((std::min)(_default, max_), min_);
-    sram_ = *val_;
-    if (check_for_off_on_init_) check_set_put(*val_);
+    sram_ = (val_ != nullptr) ? *val_ : default_;
+    if (check_for_off_on_init_ && !is_eeram_ && val_ != nullptr) check_set_put(*val_);
   }
 
   ~Uint8tV() {}
@@ -851,7 +894,9 @@ class Uint8tV : public Variable {
   }
 
   virtual bool is_corrupt() {
-    bool corrupt = *val_ > max_ || *val_ < min_;
+    uint8_t raw = 0;
+    if (val_ != nullptr) memcpy(&raw, val_, sizeof(raw));
+    bool corrupt = (raw > 1) || (raw > (uint8_t)max_) || (raw < (uint8_t)min_);
     if (corrupt)
       sendTxBuf(String::format("\n%s %s corrupt", code_.c_str(),
                                description_.c_str()),
@@ -864,7 +909,7 @@ class Uint8tV : public Variable {
   virtual bool off_nominal() { return *val_ != default_; }
 
   void print_str() {
-    sprintf(pr.buff, " %-20s %9d -> %9d, %10s (%s%-2s)", description_.c_str(),
+    snprintf(pr.buff, sizeof(pr.buff), " %-20s %9d -> %9d, %10s (%s%-2s)", description_.c_str(),
             default_, *val_, units_.c_str(), prefix_.c_str(), code_.c_str());
   }
 
@@ -874,7 +919,7 @@ class Uint8tV : public Variable {
   }
 
   void print_help_str() {
-    sprintf(pr.buff, "%s%-2s= %6d: (%-6d-%6d) [%6d] %s, %s", prefix_.c_str(),
+    snprintf(pr.buff, sizeof(pr.buff), "%s%-2s= %6d: (%-6d-%6d) [%6d] %s, %s", prefix_.c_str(),
             code_.c_str(), *val_, min_, max_, default_, description_.c_str(),
             units_.c_str());
   }
@@ -888,8 +933,16 @@ class Uint8tV : public Variable {
     print();
     if (str == "")
       success_ = print_nominalize();
-    else
-      success_ = check_set_put(str.toInt());
+    else {
+      long parsed = str.toInt();
+      if (parsed < (long)min_ || parsed > (long)max_) {
+        Serial.printf("%s %s set:: out range %ld (%d, %d)\n", code_.c_str(),
+                      description_.c_str(), parsed, (int)min_, (int)max_);
+        success_ = false;
+      } else {
+        success_ = check_set_put((uint8_t)parsed);
+      }
+    }
     print();
     return success_;
   }
@@ -916,7 +969,7 @@ class Uint8tV : public Variable {
 
 class ULongV : public Variable {
  public:
-  ULongV() {}
+  ULongV() : val_(nullptr), min_(0), max_(0), default_(0), sram_(0) {}
 
   ULongV(const String& prefix, const String& code, SerialRAM* ram,
          const String& description, const String& units, const uint32_t min,
@@ -927,8 +980,8 @@ class ULongV : public Variable {
     max_ = max;
     val_ = store;
     default_ = (std::max)((std::min)(_default, max_), min_);
-    sram_ = *val_;
-    if (check_for_off_on_init_) check_set_put(*val_);
+    sram_ = (val_ != nullptr) ? *val_ : default_;
+    if (check_for_off_on_init_ && !is_eeram_ && val_ != nullptr) check_set_put(*val_);
   }
 
   ~ULongV() {}
@@ -936,9 +989,9 @@ class ULongV : public Variable {
 
   bool check_set_put(uint32_t val) {
     if (val > max_ || val < min_) {
-      if (val > max_ || val < min_)
-        Serial.printf("%s %s set:: out range %ld (%ld, %ld)\n", code_.c_str(),
-                      description_.c_str(), val, min_, max_);
+      Serial.printf("%s %s set:: out range %lu (%lu, %lu)\n", code_.c_str(),
+                    description_.c_str(), (unsigned long)val,
+                    (unsigned long)min_, (unsigned long)max_);
       return false;
     } else {
       *val_ = val;
@@ -968,7 +1021,9 @@ class ULongV : public Variable {
   }
 
   virtual bool is_corrupt() {
-    bool corrupt = *val_ > max_ || *val_ < min_;
+    uint8_t raw = 0;
+    if (val_ != nullptr) memcpy(&raw, val_, sizeof(raw));
+    bool corrupt = (raw > 1) || (raw > (uint8_t)max_) || (raw < (uint8_t)min_);
     if (corrupt)
       sendTxBuf(String::format("\n%s %s corrupt", code_.c_str(),
                                description_.c_str()),
@@ -981,8 +1036,8 @@ class ULongV : public Variable {
   virtual bool off_nominal() { return *val_ != default_; }
 
   void print_str() {
-    sprintf(pr.buff, " %-18s %10d -> %10d, %10s (%s%-2s)", description_.c_str(),
-            (int)default_, (int)*val_, units_.c_str(), prefix_.c_str(),
+    snprintf(pr.buff, sizeof(pr.buff), " %-18s %10lu -> %10lu, %10s (%s%-2s)", description_.c_str(),
+            (unsigned long)default_, (unsigned long)*val_, units_.c_str(), prefix_.c_str(),
             code_.c_str());
   }
 
@@ -992,8 +1047,9 @@ class ULongV : public Variable {
   }
 
   void print_help_str() {
-    sprintf(pr.buff, "%s%-2s= %6d: (%-6d-%6d) [%6d] %s, %s", prefix_.c_str(),
-            code_.c_str(), (int)*val_, (int)min_, (int)max_, (int)default_,
+    snprintf(pr.buff, sizeof(pr.buff), "%s%-2s= %6lu: (%-6lu-%6lu) [%6lu] %s, %s", prefix_.c_str(),
+            code_.c_str(), (unsigned long)*val_, (unsigned long)min_,
+            (unsigned long)max_, (unsigned long)default_,
             description_.c_str(), units_.c_str());
   }
 
@@ -1006,8 +1062,26 @@ class ULongV : public Variable {
     print();
     if (str == "")
       success_ = print_nominalize();
-    else
-      success_ = check_set_put((uint32_t)str.toInt());
+    else {
+      const char* s = str.c_str();
+      while (*s == ' ' || *s == '\t') s++;
+      if (*s == '-') {
+        Serial.printf("%s %s set:: out range %s (%lu, %lu)\n", code_.c_str(),
+                      description_.c_str(), str.c_str(), (unsigned long)min_,
+                      (unsigned long)max_);
+        success_ = false;
+      } else {
+        unsigned long parsed = strtoul(s, nullptr, 10);
+        if (parsed < min_ || parsed > max_) {
+          Serial.printf("%s %s set:: out range %lu (%lu, %lu)\n", code_.c_str(),
+                        description_.c_str(), parsed, (unsigned long)min_,
+                        (unsigned long)max_);
+          success_ = false;
+        } else {
+          success_ = check_set_put((uint32_t)parsed);
+        }
+      }
+    }
     print();
     return success_;
   }

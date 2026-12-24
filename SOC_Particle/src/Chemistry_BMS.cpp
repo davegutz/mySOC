@@ -336,6 +336,7 @@ void Chemistry::assign_CH() {
   vb_rising_sim = 10.75;  // Shutoff point in Sim when off, V (10.75)
   v_sat = CHEM_NOM_VSAT;  // Saturation threshold at temperature, deg C
                           // (CHEM_NOM_VSAT)
+  soc_ekf_min = X_SOC[0];  // Minimum SOC for EKF operation
 
   // VOC_SOC table
   assign_voc_soc(N_S, M_T, X_SOC, Y_T, T_VOC);
@@ -350,6 +351,10 @@ void Chemistry::assign_CH() {
 // Workhorse assignment function for Hysteresis
 void Chemistry::assign_hys(const int _n_h, const int _m_h, double* x, double* y,
                            double* t, double* s, double* tx, double* tn) {
+  delete hys_T_;
+  delete hys_Tn_;
+  delete hys_Ts_;
+  delete hys_Tx_;
   hys_T_ = new TableInterp2D(_n_h, _m_h, x, y, t);
   hys_Tn_ = new TableInterp1D(_m_h, y, tn);
   hys_Ts_ = new TableInterp2D(_n_h, _m_h, x, y, s);
@@ -359,12 +364,14 @@ void Chemistry::assign_hys(const int _n_h, const int _m_h, double* x, double* y,
 // Workhorse assignment function for VOC_SOC
 void Chemistry::assign_voc_soc(const int _n_s, const int _m_t, double* x,
                                double* y, double* t) {
+  delete voc_T_;
   voc_T_ = new TableInterp2D(_n_s, _m_t, x, y, t);
   voc_learn_ = nullptr;
 }
 
 // Workhorse assignment function for SOC_MIN
 void Chemistry::assign_soc_min(const int _n_n, double* x, double* t) {
+  delete soc_min_T_;
   soc_min_T_ = new TableInterp1D(_n_n, x, t);
 }
 

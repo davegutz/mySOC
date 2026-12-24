@@ -17,6 +17,8 @@ class TableInterp {
   TableInterp();
   TableInterp(const uint16_t n, double x[]);
   virtual ~TableInterp();
+  TableInterp(const TableInterp&) = delete;
+  TableInterp& operator=(const TableInterp&) = delete;
   // operators
   // functions
   virtual double interp();

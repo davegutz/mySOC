@@ -36,7 +36,16 @@ extern CommandPars cp;
 // can change where in this memory the program points, too
 Parameters::Parameters() : n_(0), V_(nullptr), dirty_(false){};
 
-Parameters::~Parameters(){};
+Parameters::~Parameters() {
+  if (V_ != nullptr) {
+    for (int i = 0; i < n_; i++) {
+      delete V_[i];
+    }
+    delete[] V_;
+    V_ = nullptr;
+    n_ = 0;
+  }
+}
 
 void Parameters::sync_sram() {
   for (uint8_t i = 0; i < n_; i++) {
@@ -92,12 +101,11 @@ bool Parameters::find_adjust(const String& str) {
 
 bool Parameters::is_corrupt() {
   bool corruption = false;
+  if (V_ == nullptr) return true;
   for (int i = 0; i < n_; i++) {
-    if (V_[i]->is_corrupt())
-      sendTxBuf(String::format("\n%s %s corrupt", V_[i]->code().c_str(),
-                               V_[i]->description()),
-                true, true);
-    corruption |= V_[i]->is_corrupt();
+    if (V_[i] != nullptr && V_[i]->is_corrupt()) {
+      corruption = true;
+    }
   }
   if (corruption) {
     sendTxBuf(String::format("\ncorrupt****\n"), true, true);
@@ -121,6 +129,7 @@ VolatilePars::VolatilePars() : Parameters() {
 VolatilePars::~VolatilePars() {}
 
 void VolatilePars::initialize() {
+  if (V_ != nullptr) return;
 #define NVOL 71
   V_ = new Variable*[NVOL];
   V_[n_++] = (bare_slr_p = new FloatV("  ", "SZ", NULL, "Slr debounce", "float", 0, 1000, &bare_slr_, 1));                          // SZ
@@ -231,6 +240,10 @@ void VolatilePars::pretty_print(const bool all) {
 */
 // class SavedPars
 SavedPars::SavedPars() : Parameters() {
+  rP_ = nullptr;
+  fault_ = nullptr;
+  history_ = nullptr;
+  next_ = 0;
   nflt_ = uint16_t(NFLT);
   nhis_ = uint16_t(NHIS);
   nsum_ = 0;
@@ -240,9 +253,10 @@ SavedPars::SavedPars(Flt_st* hist, const uint16_t nhis, Flt_st* faults,
                      const uint16_t nflt)
     : Parameters() {
   rP_ = NULL;
+  next_ = 0;
   nflt_ = nflt;
   nhis_ = nhis;
-  nsum_ = 0;
+  nsum_ = uint16_t(NSUM);
   history_ = hist;
   fault_ = faults;
   initialize();
@@ -250,8 +264,12 @@ SavedPars::SavedPars(Flt_st* hist, const uint16_t nhis, Flt_st* faults,
 
 SavedPars::SavedPars(SerialRAM* ram) : Parameters() {
   rP_ = ram;
+  fault_ = nullptr;
+  history_ = nullptr;
   next_ = 0x000;
   nflt_ = uint16_t(NFLT);
+  nhis_ = uint16_t(NHIS);
+  nsum_ = uint16_t(NSUM);
   initialize();
 
   // Assign sequential EERAM addresses now that all variables are constructed
@@ -268,6 +286,7 @@ SavedPars::SavedPars(SerialRAM* ram) : Parameters() {
 SavedPars::~SavedPars() {}
 
 void SavedPars::initialize() {
+  if (V_ != nullptr) return;
 #define NSAV 27
   V_ = new Variable*[NSAV];
   V_[n_++] = (amp_p = new FloatV("* ", "Xa", rP_, "Inj amp", "Amps pk", -1e6, 1e6, &amp_, 0));  // Xa
@@ -283,10 +302,10 @@ void SavedPars::initialize() {
   V_[n_++] = (ib_bias_noa_p = new FloatV("* ", "DB", rP_, "Add noa", "A", -1e5, 1e5, &ib_bias_noa_, CURR_BIAS_NOA));  // DB
   V_[n_++] = (ib_disch_slr_p = new FloatV("* ", "SD", rP_, "Slr disch", "slr", -1e5, 1e5, &ib_disch_slr_, CURR_SCALE_DISCH));  // SD
   V_[n_++] = (ib_force_p = new Int8tV("* ", "si", rP_, "curr sel mode", "(-1, 0, 1)", -1, 1, &ib_force_, int8_t(IB_FORCE)));  // si
-  V_[n_++] = (iflt_p = new Uint16tV("* ", "if", rP_, "Fault buffer indx", "uint", 0, nflt_ + 1, &iflt_, nflt_, false));  // if
-  V_[n_++] = (ihis_p = new Uint16tV("* ", "ih", rP_, "Hist buffer indx", "uint", 0, nhis_ + 1, &ihis_, nhis_, false));  // ih
+  V_[n_++] = (iflt_p = new Uint16tV("* ", "if", rP_, "Fault buffer indx", "uint", 0, (nflt_ > 0 ? nflt_ - 1 : 0), &iflt_, (nflt_ > 0 ? nflt_ - 1 : 0), false));  // if
+  V_[n_++] = (ihis_p = new Uint16tV("* ", "ih", rP_, "Hist buffer indx", "uint", 0, (nhis_ > 0 ? nhis_ - 1 : 0), &ihis_, (nhis_ > 0 ? nhis_ - 1 : 0), false));  // ih
   V_[n_++] = (inj_bias_p = new FloatV("* ", "Xb", rP_, "Injection bias", "A", -1e5, 1e5, &inj_bias_, 0.));  // Xb
-  V_[n_++] = (isum_p = new Uint16tV("* ", "is", rP_, "Summ buffer indx", "uint", 0, NSUM + 1, &isum_, NSUM, false));  // is
+  V_[n_++] = (isum_p = new Uint16tV("* ", "is", rP_, "Summ buffer indx", "uint", 0, (NSUM > 0 ? NSUM - 1 : 0), &isum_, (NSUM > 0 ? NSUM - 1 : 0), false));  // is
   V_[n_++] = (modeling_p = new Uint8tV("* ", "Xm", rP_, "Modeling bitmap", "[0x]", 0, 255, &modeling_, MODELING));  // Xm
   V_[n_++] = (preserving_p = new Uint8tV("* ", "X?", rP_, "Preserving fault", "T=Preserve", 0, 1, &preserving_, 0, false));  // X?
   V_[n_++] = (Tb_bias_hdwe_p = new FloatV("* ", "Dt", rP_, "Bias Tb sensor", "dg C", -500, 500, &Tb_bias_hdwe_, TB_BIAS));  // Dt
@@ -356,7 +375,7 @@ void SavedPars::pretty_print(const bool all) {
 
 void SavedPars::pretty_print_modeling() {
   char buffer[32];
-  bitMapPrint(buffer, sp.modeling(), 8);
+  bitMapPrint(buffer, sp.modeling(), 8, sizeof(buffer));
   Serial.printf(" 0x%s\n", buffer);
   Serial.printf(" 0x4   mod_ib %d\n", mod_ib());
   Serial.printf(" 0x64  mod_ib_amp_dscn %d\n", mod_ib_amp_dscn());
@@ -365,28 +384,33 @@ void SavedPars::pretty_print_modeling() {
   Serial.printf(" 0x16  mod_tb_dscn %d\n", mod_tb_dscn());
   Serial.printf(" 0x2   mod_vb %d\n", mod_vb());
   Serial.printf(" 0x32  mod_vb_dscn %d\n", mod_vb_dscn());
-  time_long_2_str((time_t)Time_now_, buffer);
-  sendTxBuf(String::format(" time %ld hms:  %s\n", Time_now_, buffer), true,
-            true);
+  time_long_2_str((time_t)Time_now_, buffer, sizeof(buffer));
+  sendTxBuf(String::format(" time %lu hms:  %s\n", (unsigned long)Time_now_,
+                           buffer),
+            true, true);
   Serial.printf(" 0x8   tweak_test %d\n", tweak_test());
 }
 
 // Print faults
 void SavedPars::print_fault_array() {
-  uint16_t i = iflt_;  // Last one written was iflt
-  uint16_t n = 0;
-  while (++n < nflt_ + 1) {
-    if (++i > (nflt_ - 1)) i = 0;  // circular buffer
+  if (fault_ == nullptr) return;
+  uint16_t lim = (nflt_ <= NFLT) ? nflt_ : uint16_t(NFLT);
+  if (lim == 0) return;
+  uint16_t i = iflt_ % lim;  // Last one written was iflt
+  for (uint16_t n = 0; n < lim; n++) {
+    i = (uint16_t)((i + 1) % lim);  // circular buffer
     fault_[i].print_flt("unit_f");
   }
 }
 
 // Print history
 void SavedPars::print_history_array() {
-  int i = ihis_;  // Last one written was ihis_
-  int n = -1;
-  while (++n < nhis_) {
-    if (++i > (nhis_ - 1)) i = 0;  // circular buffer
+  if (history_ == nullptr) return;
+  uint16_t lim = (nhis_ <= NHIS) ? nhis_ : uint16_t(NHIS);
+  if (lim == 0) return;
+  uint16_t i = ihis_ % lim;  // Last one written was ihis_
+  for (uint16_t n = 0; n < lim; n++) {
+    i = (uint16_t)((i + 1) % lim);  // circular buffer
     history_[i].print_flt("unit_h");
   }
 }
@@ -420,23 +444,29 @@ void SavedPars::put_all_dynamic() {
 }
 
 // Bounce history elements
-Flt_st SavedPars::put_history(Flt_st input, const uint8_t i) {
+Flt_st SavedPars::put_history(Flt_st input, const uint16_t i) {
   Flt_st bounced_sum;
-  bounced_sum.copy_to_Flt_ram_from(history_[i]);
-  history_[i].put(input);
+  if (history_ != nullptr && i < nhis_ && i < NHIS) {
+    bounced_sum.copy_to_Flt_ram_from(history_[i]);
+    history_[i].put(input);
+  }
   return bounced_sum;
 }
 
 // Reset arrays
 void SavedPars::reset_flt() {
   put_Iflt(0);
-  for (uint16_t i = 0; i < nflt_; i++) {
+  if (fault_ == nullptr) return;
+  uint16_t lim = (nflt_ <= NFLT) ? nflt_ : uint16_t(NFLT);
+  for (uint16_t i = 0; i < lim; i++) {
     fault_[i].put_nominal();
   }
 }
 void SavedPars::reset_his() {
   put_Ihis(0);
-  for (uint16_t i = 0; i < nhis_; i++) {
+  if (history_ == nullptr) return;
+  uint16_t lim = (nhis_ <= NHIS) ? nhis_ : uint16_t(NHIS);
+  for (uint16_t i = 0; i < lim; i++) {
     history_[i].put_nominal();
   }
 }

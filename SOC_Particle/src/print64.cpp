@@ -3,7 +3,9 @@
 static const char* _toAscii = "0123456789abcdef";
 
 String toString(uint64_t value, uint8_t base) {
-  if (base > 16) {
+  if (base < 2) {
+    base = 10;
+  } else if (base > 16) {
     base = 16;
   }
   char temp[68];
@@ -26,7 +28,7 @@ String toString(uint64_t value, uint8_t base) {
 
 String toString(int64_t value) {
   if (value < 0) {
-    return String("-") + toString((uint64_t)-value, 10);
+    return String("-") + toString(0ULL - (uint64_t)value, 10);
   } else {
     return toString((uint64_t)value, 10);
   }

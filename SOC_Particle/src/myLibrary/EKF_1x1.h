@@ -31,7 +31,7 @@ class BatteryMonitor;
 class EKF_1x1 {
  public:
   EKF_1x1();
-  ~EKF_1x1();
+  virtual ~EKF_1x1();
   // operators
   // functions
   void predict_ekf(const double u, const bool freeze);

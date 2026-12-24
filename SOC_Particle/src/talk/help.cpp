@@ -213,7 +213,7 @@ void talkH(BatteryMonitor* Mon, Sensors* Sen) {
 
   sp.ib_force_p->print_help();  //* si
   sp.Time_now_p->print_help();  //* UT
-  time_long_2_str((time_t)sp.Time_now(), buffer);
+  time_long_2_str((time_t)sp.Time_now(), buffer, sizeof(buffer));
   sendTxBuf(String::format(" time %ld hms:  %s\n", sp.Time_now(), buffer), true,
             IN_SERVICE);
   ap.ekf_conv_p->print_help();       // VC

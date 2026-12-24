@@ -45,7 +45,9 @@ struct Pins;
 // Particle Photon 2 (P2) debounced analog read
 class AnalogReadP2 {
  public:
-  AnalogReadP2(){};
+  AnalogReadP2()
+      : dead_(false), dead_prev_(false), lgv_(0), pin_(0), raw_(0),
+        raw_debounced_(0), raw_low_(false), raw_low_prev_(false){};
   AnalogReadP2(const uint16_t pin)
       : dead_(false), dead_prev_(false), lgv_(0), pin_(pin), raw_(0),
         raw_debounced_(0), raw_low_(false), raw_low_prev_(false){};

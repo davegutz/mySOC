@@ -45,7 +45,8 @@ extern VolatilePars ap;  // Various adjustment parameters shared at system level
 */
 KalmanFilter::KalmanFilter(const double dt, const double init_pos, double Q_std,
                            const double R_std)
-    : dt_(dt), Q_stdsq_(Q_std * Q_std), R_stdsq_(R_std * R_std), S_(0.) {
+    : dt_(dt), Q_stdsq_(Q_std * Q_std), reset_(false), R_stdsq_(R_std * R_std),
+      S_(0.), u_(0.), y_(0.) {
   /*
   Initializes a 1D Kalman filter with a constant velocity model.
 
@@ -57,20 +58,20 @@ KalmanFilter::KalmanFilter(const double dt, const double init_pos, double Q_std,
   noise (position).
   */
 
-  G_ = new double[2];
-  H_ = new double[2];
+  G_ = new double[2]();
+  H_ = new double[2]();
   Fx_ = new double*[ROWS_];
-  K_ = new double[2];
+  K_ = new double[2]();
   P_ = new double*[ROWS_];
   P_prior_ = new double*[ROWS_];
   Q_ = new double*[ROWS_];
-  x_prior_ = new double[ROWS_];
-  x_ = new double[ROWS_];
+  x_prior_ = new double[ROWS_]();
+  x_ = new double[ROWS_]();
   for (int i = 0; i < ROWS_; i++) {
-    Fx_[i] = new double[COLS_];
-    P_prior_[i] = new double[COLS_];
-    P_[i] = new double[COLS_];
-    Q_[i] = new double[COLS_];
+    Fx_[i] = new double[COLS_]();
+    P_prior_[i] = new double[COLS_]();
+    P_[i] = new double[COLS_]();
+    Q_[i] = new double[COLS_]();
   }
   kf_init(init_pos);
 }
@@ -84,11 +85,11 @@ KalmanFilter::~KalmanFilter() {
   }
   delete[] Fx_;
   Fx_ = nullptr;
-  delete G_;
+  delete[] G_;
   G_ = nullptr;
-  delete H_;
+  delete[] H_;
   H_ = nullptr;
-  delete K_;
+  delete[] K_;
   K_ = nullptr;
   delete[] P_prior_;
   P_prior_ = nullptr;
@@ -96,10 +97,10 @@ KalmanFilter::~KalmanFilter() {
   P_ = nullptr;
   delete[] Q_;
   Q_ = nullptr;
-  delete x_;
-  x_prior_ = nullptr;
-  delete x_prior_;
+  delete[] x_;
   x_ = nullptr;
+  delete[] x_prior_;
+  x_prior_ = nullptr;
 }
 
 double KalmanFilter::calculate(const bool reset, const double dt,

@@ -39,7 +39,14 @@ extern CommandPars cp;   // Various parameters to be static at system level
 extern PublishPars pp;   // For publishing
 
 // class Coulombs
-Coulombs::Coulombs() {}
+Coulombs::Coulombs()
+    : resetting_(false), coul_eff_(1.), d_delta_q_(0.), delta_q_abs_(0.),
+      delta_q_inf_(0.), delta_q_neg_(0.), delta_q_pos_(0.), dt_(0.), q_(0.),
+      q_capacity_(0.), q_cap_rated_(0.), q_cap_rated_scaled_(0.), q_inf_(0.),
+      q_min_(0.), sat_(true), saturated_(false), soc_(1.), soc_ekf_min_(0.),
+      soc_inf_(0.), soc_min_(0.), soc_pst_(1.), sp_delta_q_(nullptr),
+      tb_f_(0.), tb_f_rate_(0.), Tb_f_(0.), Tb_f_rate_(0.), time_neg_(0.),
+      time_pos_(0.), chem_() {}
 Coulombs::Coulombs(double* sp_delta_q, const double q_cap_rated,
                    const double s_coul_eff, const float dx_voc,
                    const float dy_voc, const float dz_voc)

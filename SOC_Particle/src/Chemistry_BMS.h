@@ -70,14 +70,14 @@ struct Chemistry : public BMS {
   float c_sd;  // Equivalent model for EKF reference.  Parasitic discharge
                // equivalent, Farads
   float r_ss;  // Equivalent model for state space model initialization, ohms
-  float soc_ekf_min;          // Minimum SOC for EKF operation
-  TableInterp1D* hys_Tn_;     // soc 1-D table, V_min
-  TableInterp2D* hys_Ts_;     // dv-soc 2-D table scalar
-  TableInterp1D* hys_Tx_;     // soc 1-D table, V_max
-  TableInterp2D* hys_T_;      // dv-soc 2-D table, V
-  TableInterp2D* voc_T_;      // SOC-VOC 2-D table, V
+  float soc_ekf_min = 0.f;    // Minimum SOC for EKF operation
+  TableInterp1D* hys_Tn_ = nullptr;     // soc 1-D table, V_min
+  TableInterp2D* hys_Ts_ = nullptr;     // dv-soc 2-D table scalar
+  TableInterp1D* hys_Tx_ = nullptr;     // soc 1-D table, V_max
+  TableInterp2D* hys_T_ = nullptr;      // dv-soc 2-D table, V
+  TableInterp2D* voc_T_ = nullptr;      // SOC-VOC 2-D table, V
   AdaptiveVocTable* voc_learn_ = nullptr;  // Learned VOC table (Mon only)
-  TableInterp1D* soc_min_T_;  // SOC-MIN 1-D table, V
+  TableInterp1D* soc_min_T_ = nullptr;  // SOC-MIN 1-D table, V
   Chemistry() { assign_all_chm(); }
   void assign_BB();       // Battleborn assignment
   void assign_CH();       // CHINS assignment

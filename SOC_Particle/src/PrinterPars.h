@@ -24,5 +24,5 @@
 #pragma once
 
 struct PrinterPars {
-  char buff[220];
+  char buff[320];
 };

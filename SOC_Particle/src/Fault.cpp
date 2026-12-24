@@ -36,14 +36,16 @@ extern SavedPars sp;    // Various parameters to be static at system level and
                         // saved through power cycle
 
 // Print bitmap utility
-String bitMapPrint(char* buf, const int16_t fw, const uint8_t num) {
-  for (int i = 0; i < num; i++) {
-    if (bitRead(fw, i))
-      buf[num - i - 1] = '1';
-    else
-      buf[num - i - 1] = '0';
+String bitMapPrint(char* buf, const uint32_t fw, const uint8_t num,
+                   const size_t buf_size) {
+  if (buf == nullptr || buf_size == 0) return String("");
+  uint8_t n = num;
+  if (n > 32) n = 32;
+  if ((size_t)n >= buf_size) n = (uint8_t)(buf_size - 1);
+  for (uint8_t i = 0; i < n; i++) {
+    buf[n - i - 1] = ((fw >> i) & 1UL) ? '1' : '0';
   }
-  buf[num] = '\0';
+  buf[n] = '\0';
   return String(buf);
 }
 
@@ -649,14 +651,18 @@ void Fault::pretty_print(Sensors* Sen, BatteryMonitor* Mon) {
       String::format("0-conn     %2d\n\n", dispRead(conn));
   sendTxBuf(txBuf, true, true);
 
-  txBuf = bitMapPrint(pr.buff, fltw_, NUM_FLT) + String::format("   ") +
-          bitMapPrint(pr.buff, falw_, NUM_FA) + String::format("   ") +
-          bitMapPrint(pr.buff, cp.disp_word, static_cast<int>(dispw::Count)) +
+  txBuf = bitMapPrint(pr.buff, fltw_, NUM_FLT, sizeof(pr.buff)) +
+          String::format("   ") +
+          bitMapPrint(pr.buff, falw_, NUM_FA, sizeof(pr.buff)) +
+          String::format("   ") +
+          bitMapPrint(pr.buff, cp.disp_word, static_cast<uint8_t>(dispw::Count),
+                      sizeof(pr.buff)) +
           String::format("\n") +
           String::format(
               "10FEDCBA9876543210   10FExxBA9876543210   BA9876543210\n\n") +
-          String::format("  fltw=%8ld       falw=%8ld         dispw=%8ld\n",
-                         fltw_, falw_, cp.disp_word);
+          String::format("  fltw=%8lu       falw=%8lu         dispw=%8lu\n",
+                         (unsigned long)fltw_, (unsigned long)falw_,
+                         (unsigned long)cp.disp_word);
   sendTxBuf(txBuf, true, true);
 
   if (ap.fake_faults()) {

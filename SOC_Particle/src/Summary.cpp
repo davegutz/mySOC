@@ -27,21 +27,22 @@
 // print helper
 void print_all_fault_buffer(const String code, struct Flt_st* flt,
                             const uint16_t iflt, const uint16_t nflt) {
-  Serial.printf("print_all_fault_buffer: iflt %d nflt %d\n", iflt, nflt);
-  uint16_t i = iflt;  // Last one written was iflt
-  uint16_t n = 0;
-  while (n++ < nflt) {
-    if (++i > (nflt - 1)) i = 0;  // circular buffer
+  if (flt == nullptr || nflt == 0) return;
+  Serial.printf("print_all_fault_buffer: iflt %u nflt %u\n", (unsigned)iflt,
+                (unsigned)nflt);
+  uint16_t i = iflt % nflt;  // Last one written was iflt
+  for (uint16_t n = 0; n < nflt; n++) {
+    i = (uint16_t)((i + 1) % nflt);  // circular buffer
     flt[i].print_flt(code);
   }
 }
 
 void reset_all_fault_buffer(const String code, struct Flt_st* flt,
                             const uint16_t iflt, const uint16_t nflt) {
-  uint16_t i = iflt;  // Last one written was iflt
-  uint16_t n = 0;
-  while (n++ < nflt) {
-    if (++i > (nflt - 1)) i = 0;  // circular buffer
+  if (flt == nullptr || nflt == 0) return;
+  uint16_t i = iflt % nflt;  // Last one written was iflt
+  for (uint16_t n = 0; n < nflt; n++) {
+    i = (uint16_t)((i + 1) % nflt);  // circular buffer
     flt[i].put_nominal();
   }
 }

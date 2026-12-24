@@ -191,28 +191,40 @@ bool chitter(const bool chitchat, BatteryMonitor* Mon, Sensors* Sen) {
   cp.chitchat = chitchat;
 
   // When info available
-  if (cp.inp_str.length()) {
-    if (!cp.inp_token) {
-      cp.inp_token = true;
-
+  bool has_input = false;
+  {
+    ScopedMutexLock lock(inp_mutex);
+    has_input = (cp.inp_str.length() > 0);
+    if (has_input) {
       // Strip out first control input and reach ahead to describe() to execute
       // it Assumes ctl cmds are not stacked.   Recode if you need to
       cp.ctl_str = chit_nibble_ctl();
-      if (cp.ctl_str.length()) {
-        cp.cmd_str = cp.ctl_str;
-        cp.ctl_str = "";
-#ifdef SOFT_DEBUG_QUEUE
-        debug_queue("chitter control:");
-#endif
-        describe(Mon, Sen, &pp.pubList);  // may set cp.freeze_queues
-#ifdef SOFT_DEBUG_QUEUE
-        debug_queue("chitter control response:");
-#endif
-      }
+    }
+  }
 
-      // Then continue with ctl_str stripped off (assuming just one)
-      if (!cp.freeze_queues) {
-        nibble = chit_nibble_inp();
+  if (has_input) {
+    if (cp.ctl_str.length()) {
+      cp.cmd_str = cp.ctl_str;
+      cp.ctl_str = "";
+#ifdef SOFT_DEBUG_QUEUE
+      debug_queue("chitter control:");
+#endif
+      describe(Mon, Sen, &pp.pubList);  // may set cp.freeze_queues
+#ifdef SOFT_DEBUG_QUEUE
+      debug_queue("chitter control response:");
+#endif
+    }
+
+    // Then continue with ctl_str stripped off (assuming just one)
+    if (!cp.freeze_queues) {
+      nibble = "";
+      {
+        ScopedMutexLock lock(inp_mutex);
+        if (cp.inp_str.length()) {
+          nibble = chit_nibble_inp();
+        }
+      }
+      if (nibble.length()) {
         request = chit_classify_nibble(&nibble);
 
         // Deal with each int(request).  Strip off to use up to ';'.  Leave the
@@ -252,12 +264,11 @@ bool chitter(const bool chitchat, BatteryMonitor* Mon, Sensors* Sen) {
             break;
         }
       }
-      cp.inp_token = false;
+    }
 
 #ifdef SOFT_DEBUG_QUEUE
-      if (cp.chitchat || cp.asap_str.length()) debug_queue("chitter exit");
+    if (cp.chitchat || cp.asap_str.length()) debug_queue("chitter exit");
 #endif
-    }
   }
   return cp.cmd_str.length() || cp.ctl_str.length() || cp.asap_str.length() ||
          (cp.chitchat && (cp.soon_str.length() || cp.queue_str.length() ||
@@ -304,17 +315,19 @@ urgency chit_classify_nibble(String* nibble) {
 // Get next item up to next ';'
 String chit_nibble_inp() {
   int semi_loc = cp.inp_str.indexOf(';');
+  if (semi_loc < 0) {
+    String nibble = cp.inp_str;
+    nibble.replace(" ", "");
+    cp.inp_str = "";
+    return nibble;
+  }
 
   String nibble =
       cp.inp_str.substring(0, semi_loc + 1);  // 2nd index is exclusive
   nibble.replace(" ", "");                    // Strip blanks
 
-  // Serial.printf("inp_str=%s|semi_loc=%d|nibble=%s|", cp.inp_str.c_str(),
-  // semi_loc, nibble.c_str());
-
   cp.inp_str = cp.inp_str.substring(semi_loc + 1);  // +1 to grab the semi-colon
 
-  // Serial.printf("mod inp_str=%s|\n", cp.inp_str.c_str());
   return nibble;
 }
 
@@ -325,9 +338,14 @@ String chit_nibble_ctl() {
   String nibble = "";
   if (cp.inp_str.charAt(0) == 'c') {
     int semi_loc = cp.inp_str.indexOf(';');
-    nibble = cp.inp_str.substring(0, semi_loc + 1);  // 2nd index is exclusive
-    cp.inp_str =
-        cp.inp_str.substring(semi_loc + 1);  // +1 to grab the semi-colon
+    if (semi_loc < 0) {
+      nibble = cp.inp_str;
+      cp.inp_str = "";
+    } else {
+      nibble = cp.inp_str.substring(0, semi_loc + 1);  // 2nd index is exclusive
+      cp.inp_str =
+          cp.inp_str.substring(semi_loc + 1);  // +1 to grab the semi-colon
+    }
   }
   return nibble;
 }
@@ -335,7 +353,6 @@ String chit_nibble_ctl() {
 // Start over with clean queues
 void clear_queues() {
   ap.until_q(0UL);
-  cp.inp_token = true;
   cp.cmd_str = "";
   cp.last_str = "";
   cp.queue_str = "";
@@ -486,6 +503,8 @@ void describe(BatteryMonitor* Mon, Sensors* Sen, Publish* pubList) {
       case ('W'):  // W<>:  wait.  Skip
         if (cp.cmd_str.substring(1).length()) {
           INT_in = cp.cmd_str.substring(1).toInt();
+          constexpr int MAX_WAIT_CHITS = 200;
+          if (INT_in > MAX_WAIT_CHITS) INT_in = MAX_WAIT_CHITS;
           if (INT_in > 0) {
             for (int i = 0; i < INT_in; i++) {
               chit("W;", SOON);

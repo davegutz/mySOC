@@ -23,9 +23,21 @@
 
 #pragma once
 
+#include "Particle.h"
 #include "Cloud.h"
 #include "Variable.h"
 #include "constants.h"
+
+extern RecursiveMutex inp_mutex;  // Synchronizes cp.inp_str across BLE & app threads
+extern RecursiveMutex tx_mutex;   // Synchronizes Serial/BLE transmit buffer
+
+struct ScopedMutexLock {
+  RecursiveMutex& m_;
+  explicit ScopedMutexLock(RecursiveMutex& m) : m_(m) { m_.lock(); }
+  ~ScopedMutexLock() { m_.unlock(); }
+  ScopedMutexLock(const ScopedMutexLock&) = delete;
+  ScopedMutexLock& operator=(const ScopedMutexLock&) = delete;
+};
 
 // Definition of structure for external control coordination
 struct PublishPars {
@@ -35,7 +47,7 @@ struct PublishPars {
 
 class CommandPars {
  public:
-  ~CommandPars();
+  ~CommandPars() = default;
 
   // Small static value area for 'retained'
   String ctl_str;      // Hold control queue
@@ -73,7 +85,7 @@ class CommandPars {
                            // printing
   bool kf_reset;           // Reset kalman filters
   bool kf_reset_print;     // Reset kalman filters status saved for printing
-  uint8_t ble_first_char;  // Control boot communication, psuedo token
+  volatile uint8_t ble_first_char;  // Control boot communication, psuedo token
   uint32_t disp_word;      // Display status bitmapped word (see dispw:: enum)
 
   CommandPars() {
@@ -92,6 +104,7 @@ class CommandPars {
     ts = 1.;
     chitchat = false;
     inp_token = false;
+    cmd_token = false;
     freeze_queues = false;
     ekf_executing = false;
     ctl_str = "";

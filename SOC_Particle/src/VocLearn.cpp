@@ -114,6 +114,7 @@ void BatteryMonitor::update_voc_learn(Sensors* Sen, const bool reset_temp,
 
 // BatteryMonitor: live CSV diagnostic printout for vv38
 void BatteryMonitor::print_voc_learn_debug(const bool accepted) {
+  if (!chem_.voc_learn_) return;
   const double v_pr = chem_.voc_learn_->interp_prior(soc_, Tb_f_) + chem_.dvoc;
   const double v_lr =
       chem_.voc_learn_->interp_learned(soc_, Tb_f_) + chem_.dvoc;

@@ -136,7 +136,12 @@ retained SavedPars sp = SavedPars(
     saved_hist, uint16_t(NHIS), saved_faults,
     uint16_t(NFLT));  // Various parameters to be common at system level
 
+// Enable retained SRAM before setup() reads/writes retained variables
+STARTUP(System.enableFeature(FEATURE_RETAINED_MEMORY));
+
 // ── regular globals ───────────────────────────────────────────────────
+RecursiveMutex inp_mutex;        // Synchronizes cp.inp_str across threads
+RecursiveMutex tx_mutex;         // Synchronizes Serial/BLE transmit
 Flt_st mySum[NSUM];              // Summaries
 PrinterPars pr = PrinterPars();  // Print buffer
 VolatilePars ap =
@@ -264,17 +269,17 @@ void loop() {
   ///loop////////////////////////////////////////
 
   // Synchronize
-  if (now_ms - last_sync_ms > ONE_DAY_MS || reset)
+  if ((uint32_t)(now_ms - last_sync_ms) > ONE_DAY_MS || reset)
     sync_time(now_ms, &last_sync_ms, &flip_ms);
   Sen->control_time(double(Sen->now_ms()) / 1000.);
   char buffer[32];
-  time_long_2_str(time_now, buffer);
+  time_long_2_str(time_now, buffer, sizeof(buffer));
   hm_string = String(buffer);
   read_temp = ReadTemp->update(now_ms, reset);
   read = ReadSensors->update(now_ms, reset);
   chitchat = Talk->update(now_ms, reset);
-  elapsed = ReadSensors->now_ms() - start;
-  elapsed_reset = ReadSensors->now_ms() - start_reset;
+  elapsed = (uint32_t)(ReadSensors->now_ms() - start);
+  elapsed_reset = (uint32_t)(ReadSensors->now_ms() - start_reset);
   display_and_remember = DisplayUserSync->update(now_ms, reset);
   bool boot_summ =
       boot_wait &&

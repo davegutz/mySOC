@@ -32,6 +32,8 @@ class KalmanFilter {
   KalmanFilter(const double dt, const double init_pos, const double Q_std,
                const double R_std);
   ~KalmanFilter();
+  KalmanFilter(const KalmanFilter&) = delete;
+  KalmanFilter& operator=(const KalmanFilter&) = delete;
   double calculate(const bool reset, const double dt, const double in);
   double** Fx() { return Fx_; };
   double* x() { return x_; };

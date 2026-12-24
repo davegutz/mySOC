@@ -138,7 +138,8 @@ bool followup(const char letter_0, const char letter_1, BatteryMonitor* Mon,
         case ('f'):  //* si, Ff<>:  fake faults
           if (ap.fake_faults_p->success()) {
             Sen->Flt->reset_all_faults();
-            sp.put_ib_force(cp.cmd_str.substring(2).toInt());
+            long ibf = cp.cmd_str.substring(2).toInt();
+            if (ibf >= -1 && ibf <= 1) sp.put_ib_force((int8_t)ibf);
           }
           break;
       }
@@ -215,7 +216,10 @@ bool followup(const char letter_0, const char letter_1, BatteryMonitor* Mon,
       switch (letter_1) {
         case ('i'):  //* si, force ib selection
           Sen->Flt->reset_all_faults();
-          sp.put_ib_force(cp.cmd_str.substring(2).toInt());
+          {
+            long ibf = cp.cmd_str.substring(2).toInt();
+            if (ibf >= -1 && ibf <= 1) sp.put_ib_force((int8_t)ibf);
+          }
           break;
       }
       break;
@@ -224,9 +228,10 @@ bool followup(const char letter_0, const char letter_1, BatteryMonitor* Mon,
       if (sp.Time_now_p->success()) switch (letter_1) {
           case ('T'):  //*  UT<>:  Unix time since epoch
             Time.setTime((time_t)(sp.Time_now()));
-            time_long_2_str((time_t)sp.Time_now(), buffer);
+            time_long_2_str((time_t)sp.Time_now(), buffer, sizeof(buffer));
             sendTxBuf(
-                String::format(" time %ld hms:  %s\n", sp.Time_now(), buffer),
+                String::format(" time %lu hms:  %s\n",
+                               (unsigned long)sp.Time_now(), buffer),
                 true, IN_SERVICE);
             break;
         }

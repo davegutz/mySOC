@@ -457,8 +457,9 @@ void sense_synth_select(const bool reset, const bool reset_temp,
     else
       fails_repeated = min(fails_repeated + 1, 99);
     if (fails_repeated < 3) {
-      sp.put_Iflt(sp.iflt() + 1);
-      if (sp.iflt() > sp.nflt() - 1) sp.put_Iflt(0);  // wrap buffer
+      uint16_t nflt_lim = (sp.nflt() <= NFLT) ? sp.nflt() : uint16_t(NFLT);
+      uint16_t next_iflt = (nflt_lim > 0) ? (uint16_t)((sp.iflt() + 1) % nflt_lim) : 0;
+      sp.put_Iflt(next_iflt);
       Flt_st fault_snap;
       fault_snap.assign_unfilt(Sen->now_ms(), Mon, Sen);
       sp.put_fault(fault_snap, sp.iflt());
@@ -533,7 +534,7 @@ void serial_display(Sensors* Sen, BatteryMonitor* Mon) {
 
   // ---------- Top Line of Display -------------------------------------------
   // Tb
-  sprintf(pr.buff, "%3.0f / %3.0f", pp.pubList.Tb, pp.pubList.Tc);
+  snprintf(pr.buff, sizeof(pr.buff), "%3.0f / %3.0f", pp.pubList.Tb, pp.pubList.Tc);
   disp_0 = pr.buff;  // Default
   if (Sen->Flt->Tb_fa() && (blink == 0 || blink == 1)) {
     disp_0 = "***    ";
@@ -546,7 +547,7 @@ void serial_display(Sensors* Sen, BatteryMonitor* Mon) {
 
 
   // Voc
-  sprintf(pr.buff, "%5.2f", pp.pubList.Voc);
+  snprintf(pr.buff, sizeof(pr.buff), "%5.2f", pp.pubList.Voc);
   disp_1 = pr.buff;  // Default
   if (Sen->Flt->vb_sel_stat() == 0 && (blink == 1 || blink == 2)) {
     disp_1 = "*fail";
@@ -557,7 +558,7 @@ void serial_display(Sensors* Sen, BatteryMonitor* Mon) {
   }
 
   // Ib
-  sprintf(pr.buff, "%6.1f", pp.pubList.Ib);
+  snprintf(pr.buff, sizeof(pr.buff), "%6.1f", pp.pubList.Ib);
   disp_2 = pr.buff;  // Default
   if (blink == 2) {
     if (Sen->Flt->ib_amp_fa() && Sen->Flt->ib_noa_fa()) {
@@ -591,7 +592,7 @@ void serial_display(Sensors* Sen, BatteryMonitor* Mon) {
 
   // --------------------- Bottom line of Display ------------------------------
   // A-Hrs EKF
-  sprintf(pr.buff, "%3.0f", pp.pubList.Amp_hrs_remaining_ekf);
+  snprintf(pr.buff, sizeof(pr.buff), "%3.0f", pp.pubList.Amp_hrs_remaining_ekf);
   disp_0 = pr.buff;  // Default
 
   if (blink == 0 || blink == 1 || blink == 2) {
@@ -603,15 +604,15 @@ void serial_display(Sensors* Sen, BatteryMonitor* Mon) {
 
   // t charge
   if (abs(pp.pubList.tcharge) < 24.) {
-    sprintf(pr.buff, "%5.1f", pp.pubList.tcharge);
+    snprintf(pr.buff, sizeof(pr.buff), "%5.1f", pp.pubList.tcharge);
   } else {
-    sprintf(pr.buff, " --- ");
+    snprintf(pr.buff, sizeof(pr.buff), " --- ");
     dispAssign(true, time_long);
   }
   disp_1 = pr.buff;
 
   // A-Hrs Coulomb counter remaining
-  sprintf(pr.buff, "%3.0f", pp.pubList.Amp_hrs_remaining_soc);
+  snprintf(pr.buff, sizeof(pr.buff), "%3.0f", pp.pubList.Amp_hrs_remaining_soc);
   if (Sen->saturated() && blink == 0) {
     disp_2 = "SAT";
     dispAssign(true, SAT);
@@ -637,8 +638,8 @@ void serial_display(Sensors* Sen, BatteryMonitor* Mon) {
   {
     String txBuf;
     txBuf = String::format(
-        "%s Tb/Tc,C  VOC,V  Ib,A \n%s EKF,Ah chg,hrs CC, Ah\nPf; for fails.  %s %s",
-        disp_Top.c_str(), dispBot.c_str(), HDWE_UNIT, version, cp.num_v_print);
+        "%s Tb/Tc,C  VOC,V  Ib,A \n%s EKF,Ah chg,hrs CC, Ah\nPf; for fails.  %s %s\n\n",
+        disp_Top.c_str(), dispBot.c_str(), HDWE_UNIT, version);
     sendTxBuf(txBuf, true, true);
   } else if (1 <= sp.debug() &&
              sp.debug() <= 4)  // Normal BLE display as long as 'vv4' so can
@@ -646,9 +647,10 @@ void serial_display(Sensors* Sen, BatteryMonitor* Mon) {
   {
     String txBuf;
     txBuf = String::format(
-        "%s Tb/Tc,C  VOC,V  Ib,A \n%s EKF,Ah chg,hrs CC, Ah\nPf; for fails.  %s %s",
-        " prints=%ld\n\n",
-        disp_Top.c_str(), dispBot.c_str(), HDWE_UNIT, version, cp.num_v_print);
+        "%s Tb/Tc,C  VOC,V  Ib,A \n%s EKF,Ah chg,hrs CC, Ah\nPf; for fails.  %s %s"
+        " prints=%lu\n\n",
+        disp_Top.c_str(), dispBot.c_str(), HDWE_UNIT, version,
+        (unsigned long)cp.num_v_print);
     sendTxBuf(txBuf, false, true);
   }
 
@@ -773,15 +775,19 @@ void update_publish_frame() {
 void manage_summaries(const bool boot_wait, const bool summarizing,
                       BatteryMonitor* Mon, Sensors* Sen) {
   if ((!boot_wait && summarizing) || cp.write_summary) {
-    sp.put_Ihis(sp.ihis() + 1);
-    if (sp.ihis() > (sp.nhis() - 1)) sp.put_Ihis(0);
+    uint16_t nhis_lim = (sp.nhis() <= NHIS) ? sp.nhis() : uint16_t(NHIS);
+    uint16_t next_ihis = (nhis_lim > 0) ? (uint16_t)((sp.ihis() + 1) % nhis_lim) : 0;
+    sp.put_Ihis(next_ihis);
     Flt_st hist_snap, hist_bounced;
     hist_snap.assign(Sen->now_ms(), Mon, Sen);
     hist_bounced = sp.put_history(hist_snap, sp.ihis());
 
-    sp.put_Isum(sp.isum() + 1);
-    if (sp.isum() > (uint16_t)(sp.nsum() - 1)) sp.put_Isum(0);
-    mySum[sp.isum()].copy_to_Flt_ram_from(hist_bounced);
+    uint16_t nsum_lim = (sp.nsum() <= NSUM) ? sp.nsum() : uint16_t(NSUM);
+    uint16_t next_isum = (nsum_lim > 0) ? (uint16_t)((sp.isum() + 1) % nsum_lim) : 0;
+    sp.put_Isum(next_isum);
+    if (sp.isum() < NSUM) {
+      mySum[sp.isum()].copy_to_Flt_ram_from(hist_bounced);
+    }
     sendTxBuf(String::format("Summ(%s)...\n", pp.pubList.unit.c_str()),
               true, IN_SERVICE);
     cp.write_summary = false;
@@ -805,19 +811,16 @@ void handle_soft_reset(bool* reset, bool* reset_temp, bool* reset_kf,
 }
 
 // For summary prints
-String time_long_2_str(const time_t time, char* tempStr) {
-  // Serial.printf("Time.year:  time_t %d ul %d as-is %d\n",
-  //   Time.year((time_t) 1703267248), Time.year((uint32_t )1703267248),
-  //   Time.year(time));
+String time_long_2_str(const time_t time, char* tempStr,
+                       const size_t bufSize) {
+  if (tempStr == nullptr || bufSize == 0) return String("");
   uint32_t year = Time.year(time);
   uint8_t month = Time.month(time);
   uint8_t day = Time.day(time);
   uint8_t hours = Time.hour(time);
   uint8_t minutes = Time.minute(time);
   uint8_t seconds = Time.second(time);
-  sprintf(tempStr, "%4u-%02u-%02uT%02u:%02u:%02u", int(year), month, day, hours,
-          minutes, seconds);
-  // Serial.printf("time_long_2_str: %lld %ld %d %d %d %d %d\n", time, year,
-  // month, day, hours, minutes, seconds); sprintf(tempStr, "time_long_2_str");
+  snprintf(tempStr, bufSize, "%4lu-%02u-%02uT%02u:%02u:%02u",
+           (unsigned long)year, month, day, hours, minutes, seconds);
   return String(tempStr);
 }

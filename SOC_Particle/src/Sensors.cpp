@@ -40,7 +40,15 @@ extern SavedPars sp;    // Various parameters to be static at system level and
 
 // class Shunt
 // constructors
-Shunt::Shunt() : name_("None"), port_(0x00), bare_shunt_(false) {}
+Shunt::Shunt()
+    : name_("None"), port_(0x00), bare_shunt_(false), v2a_s_(0.f),
+      vshunt_int_(0), vshunt_int_0_(0), vshunt_int_1_(0), vshunt_(0.f),
+      vshunt_kf_(0.f), Ishunt_cal_(0.f), Ishunt_cal_kf_(0.f),
+      sp_ib_bias_(nullptr), sp_ib_scale_(nullptr), reset_(false),
+      dscn_cmd_(false), vc_pin_(0), vo_pin_(0), Vc_raw_(0), Vc_(0.f),
+      Vo_raw_(0), Vo_(0.f), Vo_Vc_(0.f), using_opamp_(false), using_kf_(false),
+      KF_(nullptr), Vc_read_(nullptr), Vo_read_(nullptr),
+      Bare_delay_(nullptr) {}
 Shunt::Shunt(const String name, const uint8_t port, float* sp_ib_scale,
              float* sp_Ib_bias, const float v2a_s, const uint8_t vc_pin,
              const uint8_t vo_pin, const bool using_opAmp, const bool using_kf)
@@ -206,10 +214,11 @@ Sensors::Sensors(double T, double T_temp, Pins* pins, Sync* ReadSensors,
                  uint64_t millis, BatteryMonitor* Mon)
     : AmpFilt(nullptr), IbAmpRMS(nullptr),
       IbNoaRMS(nullptr), inst_ms_(millis), inst_time_(time_now),
-      NoaFilt(nullptr), Prbn_Tb_(nullptr), Prbn_Vb_(nullptr),
+      NoaFilt(nullptr), Prbn_Tb_(nullptr), Prbn_Tc_(nullptr), Prbn_Vb_(nullptr),
       Prbn_Ib_amp_(nullptr), Prbn_Ib_noa_(nullptr), reset_temp_(false),
       SelFiltCal(nullptr), TbHdweFilt(nullptr),
-      TbModelFilt(nullptr), VbFilt(nullptr), VbRMS(nullptr), VcRMS(nullptr),
+      TbModelFilt(nullptr), TcHdweFilt(nullptr), TcModelFilt(nullptr),
+      VbFilt(nullptr), VbRMS(nullptr), VcRMS(nullptr),
       Tb_read_(nullptr), Tc_read_(nullptr), Vb_read_(nullptr),
       Tb_raw_(0), Tb_volt_(0.), Tc_raw_(0), Tc_volt_(0.),
       Vb_raw_(0), Vb_raw_volt_(0), Vb_(NOMINAL_VB), Vb_f_(NOMINAL_VB),
@@ -221,7 +230,13 @@ Sensors::Sensors(double T, double T_temp, Pins* pins, Sync* ReadSensors,
       Tb_hdwe_f_lstate_(NOMINAL_TB), Tb_hdwe_f_tau_(0.), Tb_model_(NOMINAL_TB),
       Tb_model_f_(NOMINAL_TB), Tb_model_f_dt_(0.), Tb_model_f_rate_(0.),
       Tb_model_f_rstate_(NOMINAL_TB), Tb_model_f_lstate_(NOMINAL_TB),
-      Tb_model_f_tau_(0.), Ib_(0.), Ib_f_(0.), Ib_amp_(0.), Ib_amp_hdwe_(0.),
+      Tb_model_f_tau_(0.), Tc_(NOMINAL_TC), Tc_f_(NOMINAL_TC),
+      Tc_f_rate_(0.), Tc_hdwe_(NOMINAL_TC), Tc_hdwe_f_(NOMINAL_TC),
+      Tc_hdwe_f_dt_(0.), Tc_hdwe_f_rate_(0.), Tc_hdwe_f_rstate_(NOMINAL_TC),
+      Tc_hdwe_f_lstate_(NOMINAL_TC), Tc_hdwe_f_tau_(0.), Tc_model_(NOMINAL_TC),
+      Tc_model_f_(NOMINAL_TC), Tc_model_f_dt_(0.), Tc_model_f_rate_(0.),
+      Tc_model_f_rstate_(NOMINAL_TC), Tc_model_f_lstate_(NOMINAL_TC),
+      Tc_model_f_tau_(0.), Ib_(0.), Ib_f_(0.), Ib_amp_(0.), Ib_amp_hdwe_(0.),
       Ib_amp_hdwe_f_(0.), Ib_amp_hdwe_kf_(0.), Ib_amp_model_(0.),
       Ib_amp_rms_(0.), Ib_hdwe_f_(0.), Ib_hdwe_kf_(0.), Ib_hdwe_f_cal_(0.),
       Ib_noa_(0.), Ib_noa_hdwe_(0.), Ib_noa_hdwe_f_(0.), Ib_noa_hdwe_kf_(0.),
@@ -260,6 +275,7 @@ Sensors::Sensors(double T, double T_temp, Pins* pins, Sync* ReadSensors,
   display_ = true;
   Ib_hdwe_model_ = 0.;
   Prbn_Tb_ = new PRBS_7(TB_NOISE_SEED);
+  Prbn_Tc_ = new PRBS_7(TC_NOISE_SEED);
   Prbn_Vb_ = new PRBS_7(VB_NOISE_SEED);
   Prbn_Ib_amp_ = new PRBS_7(IB_AMP_NOISE_SEED);
   Prbn_Ib_noa_ = new PRBS_7(IB_NOA_NOISE_SEED);
@@ -295,9 +311,10 @@ Sensors::Sensors(double T, double T_temp, Pins* pins, Sync* ReadSensors,
 void Sensors::get_time() {
   sample_time_z_ms_ = sample_time_ms_;
   sample_time_ms_ = millis();
-  dt_ms_ = sample_time_ms_ - sample_time_z_ms_;
+  dt_ms_ = (uint32_t)(sample_time_ms_ - sample_time_z_ms_);
   T_ = float(dt_ms_) / 1000.;
-  now_ms_ = sample_time_ms_ - inst_ms_ + inst_time_ * 1000;
+  now_ms_ = (uint64_t)(uint32_t)(sample_time_ms_ - inst_ms_) +
+            inst_time_ * 1000ULL;
   c_time_ = double(now_ms_) / 1000.;
 }
 
@@ -603,7 +620,7 @@ float Sensors::Tb_noise() {
 
 // Tc noise
 float Sensors::Tc_noise() {
-  if (ap.Tc_noise_amp() == 0.) return (0.);
+  if (ap.Tc_noise_amp() == 0. || Prbn_Tc_ == nullptr) return (0.);
   uint8_t raw = Prbn_Tc_->calculate();
   float noise = (float(raw) / 127. - 0.5) * ap.Tc_noise_amp();
   return noise;

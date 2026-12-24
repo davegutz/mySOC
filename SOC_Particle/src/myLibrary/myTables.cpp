@@ -40,9 +40,22 @@ extern char buffer[256];
 void binsearch(double x, double* v, int n, int* high, int* low, double* dx) {
   int mid;
 
+  if (n <= 0 || v == nullptr) {
+    *low = 0;
+    *high = 0;
+    *dx = 0.;
+    return;
+  }
+
   /* Initialize high and low  */
   *low = 0;
   *high = n - 1;
+
+  if (!isfinite(x)) {
+    *high = *low;
+    *dx = 0.;
+    return;
+  }
 
   /* Check endpoints  */
   if (x >= *(v + *high)) {
@@ -56,13 +69,14 @@ void binsearch(double x, double* v, int n, int* high, int* low, double* dx) {
   /* Search if necessary  */
   else {
     while ((*high - *low) > 1) {
-      mid = (*low + *high) / 2;
+      mid = *low + (*high - *low) / 2;
       if (*(v + mid) > x)
         *high = mid;
       else
         *low = mid;
     }
-    *dx = (x - *(v + *low)) / (*(v + *high) - *(v + *low));
+    double denom = *(v + *high) - *(v + *low);
+    *dx = (denom != 0.0) ? ((x - *(v + *low)) / denom) : 0.0;
     if (sp.debug() == 93)
       Serial.printf(
           "binsearch: x %19.15f high %d low %d v[high] %19.15f v[low] %19.15f "
@@ -97,7 +111,7 @@ double tab1(double x, double* v, double* y, int n) {
   double dx;
   int high, low;
   void binsearch(double x, double* v, int n, int* high, int* low, double* dx);
-  if (n < 1) return y[0];
+  if (n < 1 || v == nullptr || y == nullptr) return 0.0;
   binsearch(x, v, n, &high, &low, &dx);
   return *(y + low) + dx * (*(y + high) - *(y + low));
 } /* End tab1 */
@@ -117,7 +131,7 @@ double tab1clip(double x, double* v, double* y, int n) {
   double dx;
   int high, low;
   void binsearch(double x, double* v, int n, int* high, int* low, double* dx);
-  if (n < 1) return y[0];
+  if (n < 1 || v == nullptr || y == nullptr) return 0.0;
   binsearch(x, v, n, &high, &low, &dx);
   return *(y + low) + fmax(fmin(dx, 1.), 0.) * (*(y + high) - *(y + low));
 } /* End tab1clip */
@@ -150,7 +164,8 @@ double tab2(double x1, double x2, double* v1, double* v2, double* y, int n1,
   double dx1, dx2, r0, r1;
   int high1, high2, low1, low2, temp1, temp2;
   void binsearch(double x, double* v, int n, int* high, int* low, double* dx);
-  if (n1 < 1 || n2 < 1) return y[0];
+  if (n1 < 1 || n2 < 1 || v1 == nullptr || v2 == nullptr || y == nullptr)
+    return 0.0;
   binsearch(x1, v1, n1, &high1, &low1, &dx1);  // clips
   binsearch(x2, v2, n2, &high2, &low2, &dx2);  // clips
   temp1 = low2 * n1 + low1;
@@ -170,11 +185,14 @@ double tab2(double x1, double x2, double* v1, double* v2, double* y, int n1,
 
 // class TableInterp
 // constructors
-TableInterp::TableInterp() : n1_(0) {}
-TableInterp::TableInterp(const uint16_t n, double x[]) : n1_(n) {
-  x_ = new double[n1_];
-  for (uint16_t i = 0; i < n1_; i++) {
-    x_[i] = x[i];
+TableInterp::TableInterp() : n1_(0), x_(nullptr), v_(nullptr) {}
+TableInterp::TableInterp(const uint16_t n, double x[])
+    : n1_(n), x_(nullptr), v_(nullptr) {
+  if (n1_ > 0 && x != nullptr) {
+    x_ = new double[n1_];
+    for (uint16_t i = 0; i < n1_; i++) {
+      x_[i] = x[i];
+    }
   }
 }
 
@@ -186,13 +204,17 @@ void TableInterp::pretty_print() {
   uint16_t i;
   Serial.printf("    n1 %d\n", n1_);
   Serial.printf("    v={");
-  for (i = 0; i < n1_; i++) {
-    Serial.printf("%7.3f, ", v_[i]);
+  if (v_ != nullptr) {
+    for (i = 0; i < n1_; i++) {
+      Serial.printf("%7.3f, ", v_[i]);
+    }
   }
   Serial.printf("};\n");
   Serial.printf("    x={");
-  for (i = 0; i < n1_; i++) {
-    Serial.printf("%7.3f, ", x_[i]);
+  if (x_ != nullptr) {
+    for (i = 0; i < n1_; i++) {
+      Serial.printf("%7.3f, ", x_[i]);
+    }
   }
   Serial.printf("};\n");
 }
@@ -202,12 +224,14 @@ void TableInterp::pretty_print() {
 TableInterp1D::TableInterp1D() : TableInterp() {}
 TableInterp1D::TableInterp1D(const uint16_t n, double x[], double v[])
     : TableInterp(n, x) {
-  v_ = new double[n1_];
-  for (uint16_t i = 0; i < n1_; i++) {
-    v_[i] = v[i];
+  if (n1_ > 0 && v != nullptr) {
+    v_ = new double[n1_];
+    for (uint16_t i = 0; i < n1_; i++) {
+      v_[i] = v[i];
+    }
   }
 }
-TableInterp1D::~TableInterp1D() { delete v_; }
+TableInterp1D::~TableInterp1D() { delete[] v_; }
 // operators
 // functions
 double TableInterp1D::interp(double x) { return tab1(x, x_, v_, n1_); }
@@ -217,12 +241,14 @@ double TableInterp1D::interp(double x) { return tab1(x, x_, v_, n1_); }
 TableInterp1Dclip::TableInterp1Dclip() : TableInterp() {}
 TableInterp1Dclip::TableInterp1Dclip(const uint16_t n, double x[], double v[])
     : TableInterp(n, x) {
-  v_ = new double[n1_];
-  for (uint16_t i = 0; i < n1_; i++) {
-    v_[i] = v[i];
+  if (n1_ > 0 && v != nullptr) {
+    v_ = new double[n1_];
+    for (uint16_t i = 0; i < n1_; i++) {
+      v_[i] = v[i];
+    }
   }
 }
-TableInterp1Dclip::~TableInterp1Dclip() { delete v_; }
+TableInterp1Dclip::~TableInterp1Dclip() { delete[] v_; }
 // operators
 // functions
 double TableInterp1Dclip::interp(double x) { return tab1(x, x_, v_, n1_); }
@@ -238,20 +264,25 @@ v = {v11, v12, ...v1n, v21, v22, ...v2n, ...............  vm1, vm2, ...vmn}
    vm1, vm2, ...vmn}
 */
 // constructors
-TableInterp2D::TableInterp2D() : TableInterp() {}
+TableInterp2D::TableInterp2D()
+    : TableInterp(), dx_(0.), dy_(0.), dz_(0.), n2_(0), y_(nullptr) {}
 TableInterp2D::TableInterp2D(const uint16_t n, const uint16_t m, double x[],
                              double y[], double v[])
-    : TableInterp(n, x), dx_(0.), dy_(0.), dz_(0.) {
-  n2_ = m;
-  y_ = new double[n2_];
-  for (uint16_t j = 0; j < n2_; j++) {
-    y_[j] = y[j];
-  }
-  v_ = new double[n1_ * n2_];
-  for (uint16_t i = 0; i < n1_; i++)
+    : TableInterp(n, x), dx_(0.), dy_(0.), dz_(0.), n2_(m), y_(nullptr) {
+  if (n2_ > 0 && y != nullptr) {
+    y_ = new double[n2_];
     for (uint16_t j = 0; j < n2_; j++) {
-      v_[i + j * n1_] = v[i + j * n1_];
+      y_[j] = y[j];
     }
+  }
+  const size_t total = (size_t)n1_ * (size_t)n2_;
+  if (total > 0 && v != nullptr) {
+    v_ = new double[total];
+    for (size_t j = 0; j < n2_; j++)
+      for (size_t i = 0; i < n1_; i++) {
+        v_[i + j * n1_] = v[i + j * n1_];
+      }
+  }
 }
 TableInterp2D::~TableInterp2D() {
   delete[] y_;
