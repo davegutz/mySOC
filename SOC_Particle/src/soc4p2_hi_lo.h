@@ -69,7 +69,7 @@
                 // and remember NOM_UNIT_CAP 
 
 // Faults
-#define FAKE_FAULTS false  // What to do with faults, T=detect and display
+#define FAKE_FAULTS true   // What to do with faults, T=detect and display
                            // them but don't change signals
 #define CC_DIFF_SOC_DIS_THRESH \
   0.5  // Signal selection threshold for Coulomb counter EKF disagree test (0.2,

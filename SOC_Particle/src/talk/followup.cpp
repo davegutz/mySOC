@@ -135,11 +135,9 @@ bool followup(const char letter_0, const char letter_1, BatteryMonitor* Mon,
 
     case ('F'):  // Fault stuff
       switch (letter_1) {
-        case ('f'):  //* si, Ff<>:  fake faults
+        case ('f'):  // Ff<>:  fake faults
           if (ap.fake_faults_p->success()) {
-            Sen->Flt->reset_all_faults();
-            long ibf = cp.cmd_str.substring(2).toInt();
-            if (ibf >= -1 && ibf <= 1) sp.put_ib_force((int8_t)ibf);
+            Sen->Flt->reset_all_faults(true);
           }
           break;
       }
@@ -215,10 +213,8 @@ bool followup(const char letter_0, const char letter_1, BatteryMonitor* Mon,
     case ('s'):
       switch (letter_1) {
         case ('i'):  //* si, force ib selection
-          Sen->Flt->reset_all_faults();
-          {
-            long ibf = cp.cmd_str.substring(2).toInt();
-            if (ibf >= -1 && ibf <= 1) sp.put_ib_force((int8_t)ibf);
+          if (sp.ib_force_p->success()) {
+            Sen->Flt->reset_all_faults(true);
           }
           break;
       }

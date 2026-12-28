@@ -86,7 +86,7 @@ void benign_zero(BatteryMonitor* Mon, Sensors* Sen)  // BZ
   // Fault logic
   ap.ib_diff_slr_p->print_adj_print(1.f);         // Fd 1
   ap.fake_faults_p->print_adj_print(false);       // Ff 0
-  sp.ib_force_p->print_adj_print(IB_FORCE);       // si / Ff IB_FORCE
+  sp.ib_force_p->print_adj_print(IB_FORCE);       // si IB_FORCE
   ap.ewhi_slr_p->print_adj_print(FI_NOM);         // Fi
   ap.ewlo_slr_p->print_adj_print(FO_NOM);         // Fo
   ap.ib_quiet_slr_p->print_adj_print(1.f);        // Fq 1
