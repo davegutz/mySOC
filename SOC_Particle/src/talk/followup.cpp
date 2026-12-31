@@ -20,6 +20,7 @@
 // LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
+#include "../SocStore.h"
 #include "../VocLearn.h"
 #include "../command.h"
 #include "../debug.h"
@@ -46,6 +47,11 @@ bool followup(const char letter_0, const char letter_1, BatteryMonitor* Mon,
           if (ap.init_all_soc_p->success()) {
             cp.ekf_reset = true;
             initialize_all(Mon, Sen, ap.init_all_soc(), true);
+            if (!sp.modeling()) {
+              soc_store.save(Mon->delta_q(), static_cast<float>(Mon->soc()),
+                             static_cast<float>(Sen->Tb_f()),
+                             max(sp.Time_now(), (uint32_t)Time.now()));
+            }
 #ifdef DEBUG_INIT
             if (sp.debug() == -1) {
               Serial.printf("after initialize_all:");

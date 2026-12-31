@@ -23,6 +23,7 @@
 
 #include "serial.h"
 
+#include "SocStore.h"
 #include "ble.h"
 #include "command.h"
 #include "constants.h"
@@ -748,19 +749,27 @@ void serialEvent() {
 
 
 // Wait on user input to set initial UNIX time
-void wait_on_user_ut_input() {
+void wait_on_user_ut_input(const uint32_t stored_ut) {
   uint16_t count = 0;
   String in_str = "";
   constexpr size_t MAX_UT_INPUT_LEN = 64;
   bool done = false;
-  const uint32_t default_ut = 1735689600UL;  // Jan 1, 2025 00:00:00 UTC
+  const uint32_t fallback_ut = 1735689600UL;  // Jan 1, 2025 00:00:00 UTC
+  const bool has_stored_ut = SocStore::is_valid_ut(stored_ut);
+  const uint32_t default_ut = has_stored_ut ? stored_ut : fallback_ut;
 
   sendTxBuf("\n\n", true, IN_SERVICE);
   char buffer[32];
   time_long_2_str((time_t)default_ut, buffer, sizeof(buffer));
-  sendTxBuf(String::format("Set UNIX time? [default %lu (%s)]:",
-                           (unsigned long)default_ut, buffer),
-            true, IN_SERVICE);
+  if (has_stored_ut) {
+    sendTxBuf(String::format("Set UNIX time? [Enter=stored %lu (%s)]:",
+                             (unsigned long)default_ut, buffer),
+              true, IN_SERVICE);
+  } else {
+    sendTxBuf(String::format("Set UNIX time? [default %lu (%s)]:",
+                             (unsigned long)default_ut, buffer),
+              true, IN_SERVICE);
+  }
 
   while (count < WAITS_ON_USER_UT && !done) {
     if (Serial.available()) {
@@ -800,7 +809,13 @@ void wait_on_user_ut_input() {
       if (got_inp) {
         done = true;
       } else {
-        Serial.printf("?");
+        if (has_stored_ut && in_str.length() == 0 && count > 0 &&
+            (count % 5 == 0)) {
+          Serial.printf("\n[stored %lu (%s)] ?", (unsigned long)default_ut,
+                        buffer);
+        } else {
+          Serial.printf("?");
+        }
         count++;
         delay(1000);
       }
@@ -815,10 +830,15 @@ void wait_on_user_ut_input() {
   in_str.trim();
 
   if (in_str.length() == 0) {
-    sendTxBuf(
-        String::format(" Defaulting to Jan 1, 2025 (%lu)...\n",
-                       (unsigned long)default_ut),
-        true, IN_SERVICE);
+    if (has_stored_ut) {
+      sendTxBuf(String::format(" Accepting stored time %lu (%s)...\n",
+                               (unsigned long)default_ut, buffer),
+                true, IN_SERVICE);
+    } else {
+      sendTxBuf(String::format(" Defaulting to Jan 1, 2025 (%lu)...\n",
+                               (unsigned long)default_ut),
+                true, IN_SERVICE);
+    }
     sp.Time_now_p->print_adj_print(default_ut);
   } else {
     sp.Time_now_p->print_adjust(in_str);

@@ -22,6 +22,7 @@
 // SOFTWARE.
 #include "recall_R.h"
 
+#include "../SocStore.h"
 #include "../command.h"
 #include "../constants.h"
 #include "../subs.h"
@@ -75,11 +76,17 @@ bool recall_R(const char letter_1, BatteryMonitor* Mon, Sensors* Sen) {
       Sen->Sim->apply_soc(1.0, Sen->Tb_f());
       Mon->apply_soc(1.0, Sen->Tb_f());
       Mon->set_cc_anchored(true);
+      if (!sp.modeling()) {
+        soc_store.save(Mon->delta_q(), static_cast<float>(Mon->soc()),
+                       static_cast<float>(Sen->Tb_f()),
+                       max(sp.Time_now(), (uint32_t)Time.now()));
+      }
       cp.cmd_reset();
       break;
 
     case ('A'):  // RA:  reset all
       sendTxBuf("RESET\n", true, IN_SERVICE);
+      soc_store.erase();
       Sen->Sim->apply_soc(1.0, Sen->Tb_f());
       Mon->apply_soc(1.0, Sen->Tb_f());
       Mon->set_cc_anchored(false);

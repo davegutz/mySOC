@@ -64,4 +64,4 @@ void print_signal_sel_header();
 void print_ekf_header();
 void sendTxBuf(const String& txBuf, const bool sendSerial, const bool sendBLE);
 void sendTxBuf(const char* txBuf, const bool sendSerial, const bool sendBLE);
-void wait_on_user_ut_input();
+void wait_on_user_ut_input(const uint32_t stored_ut = 0);

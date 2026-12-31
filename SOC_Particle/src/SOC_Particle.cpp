@@ -102,6 +102,7 @@ all
 
 // Dependent includes.   Easier to sp.debug code if remove unused include files
 #include "Sync.h"
+#include "SocStore.h"
 #include "subs.h"
 #include "Cloud.h"
 #include "debug.h"
@@ -220,6 +221,9 @@ void setup() {
   // local_config.h for presently used config file)
   handle_boot_sequence();
 
+  // Flush SOC checkpoint to LittleFS flash before firmware update or reset
+  soc_store_register_reset_hook();
+
   print_firmware_version();
   print_unit_name();
 
@@ -322,6 +326,15 @@ void loop() {
     // Re-init Coulomb Counter to EKF if it is different than EKF or if never
     // saturated
     Mon->regauge(Sen->Tb_f(), Sen);
+
+    // Update live SOC checkpoint and autosave to LittleFS flash (hardware only)
+    const bool soc_store_allow =
+        !reset && !reset_temp && !cp.soft_reset && !sp.modeling();
+    const uint32_t soc_store_ut = max(sp.Time_now(), (uint32_t)Time.now());
+    soc_store.update_live(Mon->delta_q(), static_cast<float>(Mon->soc()),
+                          static_cast<float>(Sen->Tb_f()), soc_store_ut,
+                          soc_store_allow);
+    soc_store.maybe_autosave(Sen->T(), soc_store_allow);
 
     // Empty battery
     if (sp.modeling() && reset && Sen->Sim->q() <= 0.) Sen->Ib(0.);

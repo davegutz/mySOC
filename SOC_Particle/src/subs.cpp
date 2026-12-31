@@ -30,6 +30,7 @@
 #include "debug.h"
 // #include "Summary.h"
 #include "Sensors.h"
+#include "SocStore.h"
 #include "ble.h"
 #include "talk/chitchat.h"
 
@@ -742,10 +743,41 @@ void handle_boot_sequence() {
   sp.get_booted();
   sendTxBuf(String::format("booted = %d\n", sp.booted()), true, IN_SERVICE);
   if (!sp.booted()) {
-    wait_on_user_ut_input();
-  }
-  if (!sp.booted()) {
+    SocCheckpoint saved_soc;
+    bool have_saved_soc = false;
+#if !defined(BOOT_CLEAN)
+    have_saved_soc = soc_store.load(&saved_soc);
+#endif
+    uint32_t stored_ut = 0UL;
+    if (have_saved_soc && SocStore::is_valid_ut(saved_soc.unix_time)) {
+      stored_ut = saved_soc.unix_time;
+    }
+    if (SocStore::is_valid_ut(sp.Time_now()) && sp.Time_now() > stored_ut) {
+      stored_ut = sp.Time_now();
+    }
+    wait_on_user_ut_input(stored_ut);
+
     sp.set_nominal();
+    if (have_saved_soc) {
+      sp.put_Delta_q(saved_soc.delta_q);
+      sp.put_delta_q_model(saved_soc.delta_q);
+      char tbuf[32];
+      time_long_2_str((time_t)saved_soc.unix_time, tbuf, sizeof(tbuf));
+      sendTxBuf(
+          String::format(
+              "Restored SOC from flash (%s): soc=%.4f (delta_q=%.1f C, "
+              "Tb=%.1f C, saved=%s)\n",
+              SOC_STORE_FILE_PATH, saved_soc.soc, saved_soc.delta_q,
+              saved_soc.tb_f, tbuf),
+          true, IN_SERVICE);
+    } else {
+      sendTxBuf(
+          String::format(
+              "WARNING: No saved SOC in flash (%s) - SOC defaulted to 1.00 "
+              "(enter Ca<soc> if not full)\n",
+              SOC_STORE_FILE_PATH),
+          true, IN_SERVICE);
+    }
     sp.put_booted(true);
     sendTxBuf("\n\nSet booted true and stored...", true, IN_SERVICE);
     System.backupRamSync();

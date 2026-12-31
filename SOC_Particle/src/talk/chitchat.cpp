@@ -30,6 +30,7 @@
 #include "followup.h"
 #include "help.h"
 #include "recall_H.h"
+#include "../SocStore.h"
 #include "../VocLearn.h"
 #include "recall_P.h"
 #include "recall_R.h"
@@ -496,6 +497,11 @@ void describe(BatteryMonitor* Mon, Sensors* Sen, Publish* pubList) {
         sp.sync_sram();
         if (Mon->voc_learn() && Mon->voc_learn()->dirty() && !sp.modeling()) {
           Mon->save_voc_learn();
+        }
+        if (!sp.modeling()) {
+          soc_store.save(Mon->delta_q(), static_cast<float>(Mon->soc()),
+                         static_cast<float>(Sen->Tb_f()),
+                         max(sp.Time_now(), (uint32_t)Time.now()));
         }
         sendTxBuf(String::format("SAVED * now dirty=%d\n", sp.dirty()), true, true);
         break;
