@@ -564,6 +564,58 @@ void AdaptiveVocTable::pretty_print_status(bool cc_anchored, float quiet_time_s,
   const double v_pr = interp_prior(soc, tb_f) + dvoc;
   const double v_lr = interp_learned(soc, tb_f) + dvoc;
   const uint16_t total = n1_ * n2_;
+#ifdef PARTICLE
+  String txBuf = String::format(
+      "\nAdaptiveVocTable: mode=%s(%d) mod_code=%d flash=%d dirty=%d\n"
+      "  cc_anchored=%d quiet_s=%.1f obs_cnt=%lu obs_min=%.1f "
+      "visited=%u/%u W0=%.1f\n"
+      "  now: soc=%.4f Tb_f=%.2f voc_stat_f=%.4f prior=%.4f learned=%.4f "
+      "err_last=%+.4f rms=%.4f\n",
+      mode_str(), mode_, mod_code_, loaded_from_flash_, dirty_, cc_anchored,
+      quiet_time_s, static_cast<unsigned long>(obs_count_), obs_time_s_ / 60.0f,
+      visited_nodes(), total, prior_weight_, soc, tb_f, voc_stat_f, v_pr, v_lr,
+      last_err_, rms_err());
+  sendTxBuf(txBuf, true, true);
+
+  txBuf = String::format("  X_SOC[%u] = {", n1_);
+  for (uint16_t i = 0; i < n1_; i++) txBuf += String::format("%6.3f, ", x_[i]);
+  txBuf += "};\n";
+  sendTxBuf(txBuf, true, true);
+
+  txBuf = String::format("  Y_T[%u]   = {", n2_);
+  for (uint16_t j = 0; j < n2_; j++) txBuf += String::format("%5.1f, ", y_[j]);
+  txBuf += "};\n";
+  sendTxBuf(txBuf, true, true);
+
+  sendTxBuf("  v_learned (V):\n", true, true);
+  for (uint16_t j = 0; j < n2_; j++) {
+    txBuf = String::format("    T=%5.1f: {", y_[j]);
+    for (uint16_t i = 0; i < n1_; i++)
+      txBuf += String::format("%7.3f, ", v_learned_[j * n1_ + i]);
+    txBuf += "},\n";
+    sendTxBuf(txBuf, true, true);
+  }
+
+  sendTxBuf("  delta = v_learned - v_prior (mV):\n", true, true);
+  for (uint16_t j = 0; j < n2_; j++) {
+    txBuf = String::format("    T=%5.1f: {", y_[j]);
+    for (uint16_t i = 0; i < n1_; i++) {
+      const double dmV = (v_learned_[j * n1_ + i] - v_[j * n1_ + i]) * 1000.0;
+      txBuf += String::format("%+6.1f, ", dmV);
+    }
+    txBuf += "},\n";
+    sendTxBuf(txBuf, true, true);
+  }
+
+  sendTxBuf("  n_eff (eff-min):\n", true, true);
+  for (uint16_t j = 0; j < n2_; j++) {
+    txBuf = String::format("    T=%5.1f: {", y_[j]);
+    for (uint16_t i = 0; i < n1_; i++)
+      txBuf += String::format("%5.1f, ", n_eff_[j * n1_ + i]);
+    txBuf += "},\n";
+    sendTxBuf(txBuf, true, true);
+  }
+#else
   VOC_PRINTF(
       "\nAdaptiveVocTable: mode=%s(%d) mod_code=%d flash=%d dirty=%d\n"
       "  cc_anchored=%d quiet_s=%.1f obs_cnt=%lu obs_min=%.1f "
@@ -606,11 +658,35 @@ void AdaptiveVocTable::pretty_print_status(bool cc_anchored, float quiet_time_s,
       VOC_PRINTF("%5.1f, ", n_eff_[j * n1_ + i]);
     VOC_PRINTF("},\n");
   }
+#endif
 
   print_c_table();
 }
 
 void AdaptiveVocTable::print_c_table() const {
+#ifdef PARTICLE
+  String txBuf = String::format(
+      "\n// Paste-ready for Chemistry_BMS.cpp (CHEM == %u):\n"
+      "double T_VOC[M_T * N_S] = {\n",
+      mod_code_);
+  sendTxBuf(txBuf, true, true);
+  for (uint16_t j = 0; j < n2_; j++) {
+    txBuf = String::format("    // T = %5.1f C\n", y_[j]);
+    for (uint16_t i = 0; i < n1_; i++) {
+      if (i % 9 == 0) txBuf += "    ";
+      const bool is_last = (j == n2_ - 1 && i == n1_ - 1);
+      txBuf += String::format("%6.3f%s", v_learned_[j * n1_ + i],
+                              is_last ? "" : ",");
+      if ((i + 1) % 9 == 0 || i == n1_ - 1) {
+        txBuf += "\n";
+      } else {
+        txBuf += " ";
+      }
+    }
+    sendTxBuf(txBuf, true, true);
+  }
+  sendTxBuf("};\n", true, true);
+#else
   VOC_PRINTF("\n// Paste-ready for Chemistry_BMS.cpp (CHEM == %u):\n",
              mod_code_);
   VOC_PRINTF("double T_VOC[M_T * N_S] = {\n");
@@ -628,4 +704,5 @@ void AdaptiveVocTable::print_c_table() const {
     }
   }
   VOC_PRINTF("};\n");
+#endif
 }
