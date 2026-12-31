@@ -93,7 +93,8 @@ class AdaptiveVocTable : public TableInterp2D {
  public:
   static constexpr uint16_t MAX_SOC_NODES = 32;
   static constexpr uint32_t FILE_MAGIC = 0x564F434Cu;  // "VOCL"
-  static constexpr uint16_t FILE_VERSION = 1u;
+  static constexpr uint16_t FILE_VERSION_V1 = 1u;
+  static constexpr uint16_t FILE_VERSION = 2u;
 
   AdaptiveVocTable(const uint16_t n, const uint16_t m, const double* x,
                    const double* y, const double* v_prior,
@@ -108,6 +109,8 @@ class AdaptiveVocTable : public TableInterp2D {
   // Explicit access to prior vs learned surfaces (includes dz_)
   double interp_learned(double x, double y) const;
   double interp_prior(double x, double y) const;
+  float interp_var(double x, double y) const;
+  float interp_std(double x, double y) const;
 
   // Online observation update:
   //   soc     : trusted Coulomb-counted SOC (fraction)
@@ -167,6 +170,11 @@ class AdaptiveVocTable : public TableInterp2D {
     if (n_eff_ == nullptr || i >= n1_ || j >= n2_) return 0.0f;
     return n_eff_[(size_t)j * n1_ + i];
   }
+  float v_var(uint16_t i, uint16_t j) const {
+    if (v_var_ == nullptr || i >= n1_ || j >= n2_) return 0.0f;
+    return v_var_[(size_t)j * n1_ + i];
+  }
+  float v_std(uint16_t i, uint16_t j) const;
 
   // Detailed diagnostic printout for Talk 'PL'
   void pretty_print_status(bool cc_anchored, float quiet_time_s, double soc,
@@ -189,13 +197,15 @@ class AdaptiveVocTable : public TableInterp2D {
 
   static uint32_t crc32_update(uint32_t crc, const void* data, size_t len);
   uint32_t compute_grid_crc() const;
-  uint32_t compute_data_crc(const float* v_buf, const float* n_buf) const;
+  uint32_t compute_data_crc(const float* v_buf, const float* n_buf,
+                            const float* var_buf = nullptr) const;
   void ensure_parent_dir(const char* path) const;
 
   uint8_t mod_code_;
   uint8_t mode_;
   double* v_learned_;
   float* n_eff_;
+  float* v_var_;
   float prior_weight_;
   float max_weight_;
   float tau_eff_s_;

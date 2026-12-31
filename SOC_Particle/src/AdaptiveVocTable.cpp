@@ -91,6 +91,7 @@ AdaptiveVocTable::AdaptiveVocTable(const uint16_t n, const uint16_t m,
       mode_(VOC_LEARN_MODE),
       v_learned_(nullptr),
       n_eff_(nullptr),
+      v_var_(nullptr),
       prior_weight_(VOC_LEARN_PRIOR_W),
       max_weight_(VOC_LEARN_MAX_W),
       tau_eff_s_(VOC_LEARN_TAU_EFF_S),
@@ -111,12 +112,14 @@ AdaptiveVocTable::AdaptiveVocTable(const uint16_t n, const uint16_t m,
   const size_t total = static_cast<size_t>(n1_) * static_cast<size_t>(n2_);
   v_learned_ = new double[total];
   n_eff_ = new float[total];
+  v_var_ = new float[total];
   reset_to_prior();
 }
 
 AdaptiveVocTable::~AdaptiveVocTable() {
   delete[] v_learned_;
   delete[] n_eff_;
+  delete[] v_var_;
 }
 
 double AdaptiveVocTable::interp(double x, double y) {
@@ -132,6 +135,35 @@ double AdaptiveVocTable::interp_learned(double x, double y) const {
 
 double AdaptiveVocTable::interp_prior(double x, double y) const {
   return tab2(x + dx_, y + dy_, x_, y_, v_, n1_, n2_) + dz_;
+}
+
+float AdaptiveVocTable::interp_var(double x, double y) const {
+  if (v_var_ == nullptr || n1_ < 1 || n2_ < 1) return 0.0f;
+  const double x_in = x + dx_;
+  const double y_in = y + dy_;
+  if (!isfinite(x_in) || !isfinite(y_in)) return 0.0f;
+  int high1 = 0, low1 = 0, high2 = 0, low2 = 0;
+  double dx1 = 0.0, dx2 = 0.0;
+  binsearch(x_in, x_, n1_, &high1, &low1, &dx1);
+  binsearch(y_in, y_, n2_, &high2, &low2, &dx2);
+  const double v00 = static_cast<double>(v_var_[low2 * n1_ + low1]);
+  const double v10 = static_cast<double>(v_var_[low2 * n1_ + high1]);
+  const double v01 = static_cast<double>(v_var_[high2 * n1_ + low1]);
+  const double v11 = static_cast<double>(v_var_[high2 * n1_ + high1]);
+  const double r0 = v00 + dx1 * (v10 - v00);
+  const double r1 = v01 + dx1 * (v11 - v01);
+  const double out = r0 + dx2 * (r1 - r0);
+  return (isfinite(out) && out > 0.0) ? static_cast<float>(out) : 0.0f;
+}
+
+float AdaptiveVocTable::interp_std(double x, double y) const {
+  const float var = interp_var(x, y);
+  return (var > 0.0f) ? sqrtf(var) : 0.0f;
+}
+
+float AdaptiveVocTable::v_std(uint16_t i, uint16_t j) const {
+  const float var = v_var(i, j);
+  return (var > 0.0f) ? sqrtf(var) : 0.0f;
 }
 
 void AdaptiveVocTable::set_mode(uint8_t m) {
@@ -181,6 +213,7 @@ void AdaptiveVocTable::reset_to_prior() {
   for (size_t k = 0; k < total; k++) {
     v_learned_[k] = v_[k];
     n_eff_[k] = 0.0f;
+    v_var_[k] = 0.0f;
   }
   obs_count_ = 0u;
   obs_time_s_ = 0.0f;
@@ -264,6 +297,10 @@ bool AdaptiveVocTable::observe(double soc, double tb_f, double voc_obs,
   //   sum_u w_u * gain_u = sum_u (w_u^2 / sw) * (omega / (W0 + n_eff_u + omega))
   //   which is a strict convex combination in (0, 1), guaranteeing non-oscillatory
   //   convergence both on grid nodes and in bilinear cell interiors.
+  // Per-node accumulated variance uses the Huber-clipped residual e with the
+  // same effective weight dw and aging cap Wmax (exact weighted average during
+  // ramp-up, transitioning to EWMA with memory Wmax at steady state).
+  const double e2 = e * e;
   for (int u = 0; u < nu; u++) {
     const int k = uidx[u];
     const double w = uw[u];
@@ -275,8 +312,16 @@ bool AdaptiveVocTable::observe(double soc, double tb_f, double voc_obs,
     const double v_lo = fmax(VOC_LEARN_V_MIN, v_[k] - max_delta_v_);
     const double v_hi = fmin(VOC_LEARN_V_MAX, v_[k] + max_delta_v_);
     v_learned_[k] = clamp_d(v_new, v_lo, v_hi);
-    const float n_next = n_eff_[k] + static_cast<float>(dw);
-    n_eff_[k] = (n_next < max_weight_) ? n_next : max_weight_;
+    const double n_next_d = static_cast<double>(n_eff_[k]) + dw;
+    const double n_capped = (n_next_d < static_cast<double>(max_weight_))
+                                ? n_next_d
+                                : static_cast<double>(max_weight_);
+    if (n_capped > 0.0) {
+      const double alpha_v = clamp_d(dw / n_capped, 0.0, 1.0);
+      v_var_[k] = static_cast<float>(
+          (1.0 - alpha_v) * static_cast<double>(v_var_[k]) + alpha_v * e2);
+    }
+    n_eff_[k] = static_cast<float>(n_capped);
   }
 
   // Enforce strict monotonicity along SOC for affected temperature row(s)
@@ -384,11 +429,15 @@ uint32_t AdaptiveVocTable::compute_grid_crc() const {
 }
 
 uint32_t AdaptiveVocTable::compute_data_crc(const float* v_buf,
-                                            const float* n_buf) const {
+                                            const float* n_buf,
+                                            const float* var_buf) const {
   const size_t total = static_cast<size_t>(n1_) * static_cast<size_t>(n2_);
   uint32_t crc = 0u;
   crc = crc32_update(crc, v_buf, total * sizeof(float));
   crc = crc32_update(crc, n_buf, total * sizeof(float));
+  if (var_buf != nullptr) {
+    crc = crc32_update(crc, var_buf, total * sizeof(float));
+  }
   return crc;
 }
 
@@ -425,7 +474,7 @@ bool AdaptiveVocTable::save(const char* path, const char* tmp_path) {
   hdr.obs_count = obs_count_;
   hdr.obs_time_s = obs_time_s_;
   hdr.grid_crc = compute_grid_crc();
-  hdr.data_crc = compute_data_crc(v_buf, n_eff_);
+  hdr.data_crc = compute_data_crc(v_buf, n_eff_, v_var_);
 
   ensure_parent_dir(tmp_path);
   int fd = open(tmp_path, O_WRONLY | O_CREAT | O_TRUNC, 0664);
@@ -438,7 +487,8 @@ bool AdaptiveVocTable::save(const char* path, const char* tmp_path) {
 
   const bool ok = write_all(fd, &hdr, sizeof(hdr)) &&
                   write_all(fd, v_buf, total * sizeof(float)) &&
-                  write_all(fd, n_eff_, total * sizeof(float));
+                  write_all(fd, n_eff_, total * sizeof(float)) &&
+                  write_all(fd, v_var_, total * sizeof(float));
   const int close_rc = close(fd);
   delete[] v_buf;
 
@@ -476,7 +526,9 @@ bool AdaptiveVocTable::load(const char* path) {
     return false;
   }
 
-  if (hdr.magic != FILE_MAGIC || hdr.version != FILE_VERSION ||
+  const bool has_var = (hdr.version == FILE_VERSION);
+  if (hdr.magic != FILE_MAGIC ||
+      (hdr.version != FILE_VERSION && hdr.version != FILE_VERSION_V1) ||
       hdr.mod_code != mod_code_ || hdr.n_s != n1_ || hdr.m_t != n2_ ||
       hdr.grid_crc != compute_grid_crc() || hdr.mode > VOC_LEARN_FROZEN ||
       !isfinite(hdr.obs_time_s) || hdr.obs_time_s < 0.0f) {
@@ -488,30 +540,40 @@ bool AdaptiveVocTable::load(const char* path) {
 
   float* v_buf = new float[total];
   float* n_buf = new float[total];
-  if (v_buf == nullptr || n_buf == nullptr) {
+  float* var_buf = has_var ? new float[total] : nullptr;
+  if (v_buf == nullptr || n_buf == nullptr || (has_var && var_buf == nullptr)) {
     delete[] v_buf;
     delete[] n_buf;
+    delete[] var_buf;
     close(fd);
     return false;
   }
   const bool ok = read_all(fd, v_buf, total * sizeof(float)) &&
-                  read_all(fd, n_buf, total * sizeof(float));
+                  read_all(fd, n_buf, total * sizeof(float)) &&
+                  (!has_var || read_all(fd, var_buf, total * sizeof(float)));
   close(fd);
 
-  if (!ok || hdr.data_crc != compute_data_crc(v_buf, n_buf)) {
+  if (!ok || hdr.data_crc != compute_data_crc(v_buf, n_buf, var_buf)) {
     delete[] v_buf;
     delete[] n_buf;
+    delete[] var_buf;
     VOC_PRINTF("AdaptiveVocTable::load CRC mismatch (keeping prior)\n");
     return false;
   }
 
   // Validate bounds before committing
+  const float max_var_bound =
+      static_cast<float>((VOC_LEARN_V_MAX - VOC_LEARN_V_MIN) *
+                         (VOC_LEARN_V_MAX - VOC_LEARN_V_MIN));
   for (size_t k = 0; k < total; k++) {
     if (!isfinite(v_buf[k]) || v_buf[k] < VOC_LEARN_V_MIN ||
         v_buf[k] > VOC_LEARN_V_MAX || !isfinite(n_buf[k]) || n_buf[k] < 0.0f ||
-        n_buf[k] > max_weight_) {
+        n_buf[k] > max_weight_ ||
+        (has_var && (!isfinite(var_buf[k]) || var_buf[k] < 0.0f ||
+                     var_buf[k] > max_var_bound))) {
       delete[] v_buf;
       delete[] n_buf;
+      delete[] var_buf;
       VOC_PRINTF("AdaptiveVocTable::load corrupt node (keeping prior)\n");
       return false;
     }
@@ -520,9 +582,11 @@ bool AdaptiveVocTable::load(const char* path) {
   for (size_t k = 0; k < total; k++) {
     v_learned_[k] = static_cast<double>(v_buf[k]);
     n_eff_[k] = n_buf[k];
+    v_var_[k] = has_var ? var_buf[k] : 0.0f;
   }
   delete[] v_buf;
   delete[] n_buf;
+  delete[] var_buf;
 
   mode_ = hdr.mode;
   obs_count_ = hdr.obs_count;
@@ -563,6 +627,7 @@ void AdaptiveVocTable::pretty_print_status(bool cc_anchored, float quiet_time_s,
                                            double dvoc) const {
   const double v_pr = interp_prior(soc, tb_f) + dvoc;
   const double v_lr = interp_learned(soc, tb_f) + dvoc;
+  const float std_now = interp_std(soc, tb_f);
   const uint16_t total = n1_ * n2_;
 #ifdef PARTICLE
   String txBuf = String::format(
@@ -570,11 +635,11 @@ void AdaptiveVocTable::pretty_print_status(bool cc_anchored, float quiet_time_s,
       "  cc_anchored=%d quiet_s=%.1f obs_cnt=%lu obs_min=%.1f "
       "visited=%u/%u W0=%.1f\n"
       "  now: soc=%.4f Tb_f=%.2f voc_stat_f=%.4f prior=%.4f learned=%.4f "
-      "err_last=%+.4f rms=%.4f\n",
+      "err_last=%+.4f rms=%.4f std=%.4f\n",
       mode_str(), mode_, mod_code_, loaded_from_flash_, dirty_, cc_anchored,
       quiet_time_s, static_cast<unsigned long>(obs_count_), obs_time_s_ / 60.0f,
       visited_nodes(), total, prior_weight_, soc, tb_f, voc_stat_f, v_pr, v_lr,
-      last_err_, rms_err());
+      last_err_, rms_err(), std_now);
   sendTxBuf(txBuf, true, true);
 
   txBuf = String::format("  X_SOC[%u] = {", n1_);
@@ -615,17 +680,26 @@ void AdaptiveVocTable::pretty_print_status(bool cc_anchored, float quiet_time_s,
     txBuf += "},\n";
     sendTxBuf(txBuf, true, true);
   }
+
+  sendTxBuf("  std = sqrt(v_var) (mV):\n", true, true);
+  for (uint16_t j = 0; j < n2_; j++) {
+    txBuf = String::format("    T=%5.1f: {", y_[j]);
+    for (uint16_t i = 0; i < n1_; i++)
+      txBuf += String::format("%5.1f, ", v_std(i, j) * 1000.0f);
+    txBuf += "},\n";
+    sendTxBuf(txBuf, true, true);
+  }
 #else
   VOC_PRINTF(
       "\nAdaptiveVocTable: mode=%s(%d) mod_code=%d flash=%d dirty=%d\n"
       "  cc_anchored=%d quiet_s=%.1f obs_cnt=%lu obs_min=%.1f "
       "visited=%u/%u W0=%.1f\n"
       "  now: soc=%.4f Tb_f=%.2f voc_stat_f=%.4f prior=%.4f learned=%.4f "
-      "err_last=%+.4f rms=%.4f\n",
+      "err_last=%+.4f rms=%.4f std=%.4f\n",
       mode_str(), mode_, mod_code_, loaded_from_flash_, dirty_, cc_anchored,
       quiet_time_s, static_cast<unsigned long>(obs_count_), obs_time_s_ / 60.0f,
       visited_nodes(), total, prior_weight_, soc, tb_f, voc_stat_f, v_pr, v_lr,
-      last_err_, rms_err());
+      last_err_, rms_err(), std_now);
 
   VOC_PRINTF("  X_SOC[%u] = {", n1_);
   for (uint16_t i = 0; i < n1_; i++) VOC_PRINTF("%6.3f, ", x_[i]);
@@ -656,6 +730,14 @@ void AdaptiveVocTable::pretty_print_status(bool cc_anchored, float quiet_time_s,
     VOC_PRINTF("    T=%5.1f: {", y_[j]);
     for (uint16_t i = 0; i < n1_; i++)
       VOC_PRINTF("%5.1f, ", n_eff_[j * n1_ + i]);
+    VOC_PRINTF("},\n");
+  }
+
+  VOC_PRINTF("  std = sqrt(v_var) (mV):\n");
+  for (uint16_t j = 0; j < n2_; j++) {
+    VOC_PRINTF("    T=%5.1f: {", y_[j]);
+    for (uint16_t i = 0; i < n1_; i++)
+      VOC_PRINTF("%5.1f, ", v_std(i, j) * 1000.0f);
     VOC_PRINTF("},\n");
   }
 #endif

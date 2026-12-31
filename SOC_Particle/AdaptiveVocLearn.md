@@ -37,10 +37,12 @@ testing). Key architectural properties:
   chemistry's fixed breakpoint axes `x_[]` (SOC, up to `MAX_SOC_NODES = 32`)
   and `y_[]` (temperature) unchanged.
 - **Immutable prior + adaptive surface:** The base-class array `v_[]` preserves
-  the compile-time chemistry prior from `Chemistry::assign_voc_soc()`. Two
+  the compile-time chemistry prior from `Chemistry::assign_voc_soc()`. Three
   parallel grids are maintained alongside it:
   - `v_learned_[]` — online-refined node voltages (V),
-  - `n_eff_[]` — per-node accumulated effective observation time (eff-min).
+  - `n_eff_[]` — per-node accumulated effective observation time (eff-min),
+  - `v_var_[]` — per-node aging-capped accumulated variance of Huber-clipped
+    residuals ($\text{V}^2$).
 - **Four operating modes (`VocLearnMode`, Talk parameter `Lm`):**
 
 | Mode | Enum | Learns Online? | `interp()` Lookup Source | Intended Use |
@@ -77,6 +79,7 @@ Initialization follows a deterministic three-stage sequence at boot:
    `reset_to_prior()`:
    - `v_learned_[k] = v_[k]` for every node `k`,
    - `n_eff_[k] = 0.0f`,
+   - `v_var_[k] = 0.0f`,
    - diagnostic counters (`obs_count_`, `obs_time_s_`, `last_err_`,
      `ema_err2_`, `dirty_`) set to zero/false.
    In `BatteryMonitor`, `cc_anchored_` starts `false` and `voc_learn_quiet_s_`
@@ -84,18 +87,20 @@ Initialization follows a deterministic three-stage sequence at boot:
    counter has been anchored by a saturation event.
 3. **LittleFS flash reload:** `init_voc_learn()` calls `load("/usr/voc_learn.bin")`.
    Before committing any data from flash, `load()` validates:
-   - Binary header `magic == 0x564F434C` (`"VOCL"`) and `version == 1`,
+   - Binary header `magic == 0x564F434C` (`"VOCL"`) and `version == 2`
+     (legacy `version == 1` files are also accepted on upgrade, zero-initializing
+     `v_var_[]`),
    - Matching `mod_code` (chemistry), dimensions `(n_s, m_t)`, and `grid_crc`
      (CRC32 of the `X_SOC` and `Y_T` breakpoint vectors),
    - Valid `mode <= VOC_LEARN_FROZEN`,
-   - Matching `data_crc` (CRC32 over all `v_learned` and `n_eff` floats),
+   - Matching `data_crc` (CRC32 over all `v_learned`, `n_eff`, and `v_var` floats),
    - Per-node sanity: every loaded voltage is finite and within
-     `[VOC_LEARN_V_MIN, VOC_LEARN_V_MAX]` (`[2.0, 17.0] V`), and every
-     `n_eff >= 0`.
+     `[VOC_LEARN_V_MIN, VOC_LEARN_V_MAX]` (`[2.0, 17.0] V`), every
+     `n_eff` is in `[0, Wmax]`, and every `v_var` is finite and non-negative.
 
-   If all checks pass, `v_learned_[]`, `n_eff_[]`, `mode_`, `obs_count_`, and
-   `obs_time_s_` are restored and `ap.voc_learn_mode` is synchronized to the
-   persisted mode. If the file does not exist (first boot) or fails any check
+   If all checks pass, `v_learned_[]`, `n_eff_[]`, `v_var_[]`, `mode_`,
+   `obs_count_`, and `obs_time_s_` are restored and `ap.voc_learn_mode` is
+   synchronized to the persisted mode. If the file does not exist (first boot) or fails any check
    (e.g., firmware updated the chemistry or breakpoint grid), the table cleanly
    falls back to the seeded chemistry prior and initializes `mode_` from
    `ap.voc_learn_mode()`.
@@ -216,9 +221,21 @@ $$v_{\text{new}} = v_{\text{learned}}[k] + \text{gain}_k \cdot e$$
 
 $$v_{\text{learned}}[k] \leftarrow \text{clamp}\!\left(v_{\text{new}},\; \max(V_{\min},\, v_{\text{prior}}[k] - \Delta V_{\max}),\; \min(V_{\max},\, v_{\text{prior}}[k] + \Delta V_{\max})\right)$$
 
-$$n_{\text{eff}}[k] \leftarrow \min\!\left(n_{\text{eff}}[k] + \omega w,\; W_{\max}\right)$$
+$$n_{\text{next}}[k] = \min\!\left(n_{\text{eff}}[k] + \omega w,\; W_{\max}\right), \qquad \alpha_v = \text{clamp}\!\left(\frac{\omega w}{n_{\text{next}}[k]},\; 0,\; 1\right)$$
+
+$$v_{\text{var}}[k] \leftarrow (1 - \alpha_v)\,v_{\text{var}}[k] + \alpha_v\, e^2, \qquad n_{\text{eff}}[k] \leftarrow n_{\text{next}}[k]$$
 
 Key stability and adaptation properties of this formulation:
+
+- **Aging-capped, Huber-clipped per-node variance (`v_var_[k]`):** While
+  $n_{\text{eff}}[k] < W_{\max}$, `v_var_[k]` equals the exact weight-accumulated
+  mean squared Huber-clipped residual around the interpolated surface
+  ($\sum \omega w e^2 / \sum \omega w$), free of cold-start bias and invariant
+  to `dt_s`. Once $n_{\text{eff}}[k]$ saturates at $W_{\max}$, it transitions
+  smoothly into an EWMA with memory window $W_{\max}$ so per-node scatter tracks
+  battery aging without unbounded growth. Single-step glitches are bounded by
+  the Huber clip ($\pm\delta_e$). `v_std(i, j)` and `interp_std(soc, Tb_f)`
+  return $\sqrt{v_{\text{var}}}$ in Volts.
 
 - **Non-oscillatory convergence:** Evaluating the change in the interpolated
   output at the same query point gives:
@@ -343,7 +360,7 @@ breakpoint (`dx = 0`, `low = high = 0` or `n - 1`). Consequently:
 | `Lt<s>` | Set quiet dwell settle time (`0..1800 s`, default `120.0 s`) |
 | `Lw<min>` | Set prior pseudo-count $W_0$ (`0.5..100.0` eff-min, default `4.0`) |
 | `Ls` / `w` | Save learned VOC table to LittleFS flash immediately |
-| `PL` | Print status, `v_learned`, `v_learned - v_prior` (mV), `n_eff`, and a paste-ready C `T_VOC` table |
+| `PL` | Print status, `v_learned`, `v_learned - v_prior` (mV), `n_eff`, `std = sqrt(v_var)` (mV), and a paste-ready C `T_VOC` table |
 | `RL` | Reset learned table back to chemistry prior and erase `/usr/voc_learn.bin` |
 | `vv38` | Stream live `VOCL:` diagnostic CSV lines on every EKF frame |
 
