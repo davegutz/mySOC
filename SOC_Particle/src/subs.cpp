@@ -159,6 +159,9 @@ void initialize_all(BatteryMonitor* Mon, Sensors* Sen, const float soc_in,
 
   if (cp.soft_sim_hold)
     Sen->Sim->apply_delta_q_t(Sen->Sim->delta_q(), Sen->Sim->Tb_f());
+  else if (soc_store.boot_restore_sim_active() && !sp.modeling())
+    Sen->Sim->apply_delta_q_t(soc_store.boot_restore_delta_q_model(),
+                              Sen->Tb_f());
   else
     Sen->Sim->apply_delta_q_t(Mon->delta_q(), Mon->Tb_f());
 
@@ -760,14 +763,16 @@ void handle_boot_sequence() {
     sp.set_nominal();
     if (have_saved_soc) {
       sp.put_Delta_q(saved_soc.delta_q);
-      sp.put_delta_q_model(saved_soc.delta_q);
+      sp.put_delta_q_model(saved_soc.delta_q_model);
+      soc_store.arm_boot_restore(saved_soc, true, true);
       char tbuf[32];
       time_long_2_str((time_t)saved_soc.unix_time, tbuf, sizeof(tbuf));
       sendTxBuf(
           String::format(
-              "Restored SOC from flash (%s): soc=%.4f (delta_q=%.1f C, "
-              "Tb=%.1f C, saved=%s)\n",
-              SOC_STORE_FILE_PATH, saved_soc.soc, saved_soc.delta_q,
+              "Restored SOC from flash (%s): soc=%.4f soc_m=%.4f soc_ekf=%.4f "
+              "(dq=%.1f dqm=%.1f C, Tb=%.1f C, saved=%s)\n",
+              SOC_STORE_FILE_PATH, saved_soc.soc, saved_soc.soc_m,
+              saved_soc.soc_ekf, saved_soc.delta_q, saved_soc.delta_q_model,
               saved_soc.tb_f, tbuf),
           true, IN_SERVICE);
     } else {
@@ -788,6 +793,23 @@ void handle_boot_sequence() {
     sendTxBuf(String::format("booted = %d\n", sp.booted()), true, IN_SERVICE);
     sendTxBuf("booted should be true\n\n", true, IN_SERVICE);
     delay(1000);
+  } else {
+#if !defined(BOOT_CLEAN)
+    SocCheckpoint saved_soc;
+    if (soc_store.load(&saved_soc)) {
+      // Retained SRAM already holds sp.delta_q_ and sp.delta_q_model_;
+      // preserve retained delta_q_model across reset_temp and restore soc_ekf.
+      saved_soc.delta_q_model = sp.delta_q_model();
+      soc_store.arm_boot_restore(saved_soc, true, true);
+      sendTxBuf(
+          String::format(
+              "Restored soc_ekf=%.4f from flash (%s); kept retained dq=%.1f "
+              "dqm=%.1f C\n",
+              saved_soc.soc_ekf, SOC_STORE_FILE_PATH, sp.delta_q(),
+              sp.delta_q_model()),
+          true, IN_SERVICE);
+    }
+#endif
   }
 }
 

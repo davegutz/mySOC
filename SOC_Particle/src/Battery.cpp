@@ -25,6 +25,7 @@
 
 #include <math.h>
 
+#include "SocStore.h"
 #include "Variable.h"
 #include "application.h"
 #include "command.h"
@@ -359,10 +360,12 @@ float BatteryMonitor::calculate(Sensors* Sen, const bool reset_temp,
     voc_stat_f_ = VocStatFilt->calculate(voc_stat_, reset_ekf || reset_temp,
                                          ap.voc_stat_filt(), dt_ekf_);
     // ddq_dt -= chem_.dqdt * q_capacity_ * T_rate;  // noisy
-    if (reset_ekf) {
+    if (soc_store.boot_restore_ekf_active() && !sp.modeling()) {
+      init_soc_ekf(soc_store.boot_restore_soc_ekf());
+      if (!reset_temp) soc_store.clear_boot_restore_ekf();
+    } else if (reset_ekf) {
       solve_ekf(reset_ekf, reset_temp, Sen);
-    } 
-    else {
+    } else {
       predict_ekf(ddq_dt, freeze_ekf_);         // u = d(dq)/dt
       update_ekf(voc_stat_f_, 0., MXEPS);  // z = _f, estimated = voc_filtered =
                                            // hx, predicted = est past
@@ -967,7 +970,9 @@ double BatterySim::count_coulombs(Sensors* Sen, const bool reset_temp,
   if (initializing_all) reset_temp_past = true;
   if (!sp.mod_vb())  // Real world init to track Monitor
   {
-    if (Mon->sat() || reset_temp_past) apply_delta_q(Mon->delta_q());
+    if (Mon->sat() ||
+        (reset_temp_past && !soc_store.boot_restore_sim_active()))
+      apply_delta_q(Mon->delta_q());
   } else if (sat_s_)  // Modeling initializes on reset_temp to
                                 // Tb=RATED_TEMP
   {
@@ -1003,6 +1008,9 @@ double BatterySim::count_coulombs(Sensors* Sen, const bool reset_temp,
               true, IN_SERVICE);
 
   // Save and return
+  if (!reset_temp && reset_temp_past && soc_store.boot_restore_sim_active()) {
+    soc_store.clear_boot_restore_sim();
+  }
   reset_temp_past = reset_temp;
   return soc_;
 }

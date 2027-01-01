@@ -45,10 +45,14 @@ bool followup(const char letter_0, const char letter_1, BatteryMonitor* Mon,
         case ('a'):  // Ca<>:  assign charge state in fraction to all versions
                      // including model
           if (ap.init_all_soc_p->success()) {
+            soc_store.clear_boot_restore();
             cp.ekf_reset = true;
             initialize_all(Mon, Sen, ap.init_all_soc(), true);
             if (!sp.modeling()) {
-              soc_store.save(Mon->delta_q(), static_cast<float>(Mon->soc()),
+              soc_store.save(Mon->delta_q(), Sen->Sim->delta_q(),
+                             static_cast<float>(Mon->soc()),
+                             static_cast<float>(Sen->Sim->soc()),
+                             static_cast<float>(Mon->soc_ekf()),
                              static_cast<float>(Sen->Tb_f()),
                              max(sp.Time_now(), (uint32_t)Time.now()));
             }
@@ -68,7 +72,16 @@ bool followup(const char letter_0, const char letter_1, BatteryMonitor* Mon,
           if (ap.init_sim_soc_p
                   ->success())  // Apply crude limit to prevent user error
           {
+            soc_store.clear_boot_restore_sim();
             Sen->Sim->apply_soc(ap.init_sim_soc(), Sen->Tb_f());
+            if (!sp.modeling()) {
+              soc_store.save(Mon->delta_q(), Sen->Sim->delta_q(),
+                             static_cast<float>(Mon->soc()),
+                             static_cast<float>(Sen->Sim->soc()),
+                             static_cast<float>(Mon->soc_ekf()),
+                             static_cast<float>(Sen->Tb_f()),
+                             max(sp.Time_now(), (uint32_t)Time.now()));
+            }
             Serial.printf("soc%8.4f, dq%7.3f, soc_mod%8.4f, dq mod%7.3f,\n",
                           Mon->soc(), Mon->delta_q(), Sen->Sim->soc(),
                           Sen->Sim->delta_q());

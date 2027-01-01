@@ -331,7 +331,10 @@ void loop() {
     const bool soc_store_allow =
         !reset && !reset_temp && !cp.soft_reset && !sp.modeling();
     const uint32_t soc_store_ut = max(sp.Time_now(), (uint32_t)Time.now());
-    soc_store.update_live(Mon->delta_q(), static_cast<float>(Mon->soc()),
+    soc_store.update_live(Mon->delta_q(), Sen->Sim->delta_q(),
+                          static_cast<float>(Mon->soc()),
+                          static_cast<float>(Sen->Sim->soc()),
+                          static_cast<float>(Mon->soc_ekf()),
                           static_cast<float>(Sen->Tb_f()), soc_store_ut,
                           soc_store_allow);
     soc_store.maybe_autosave(Sen->T(), soc_store_allow);

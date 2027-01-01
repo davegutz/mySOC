@@ -63,19 +63,19 @@ bool write_all(int fd, const void* buf, size_t len) {
   return true;
 }
 
-bool read_all(int fd, void* buf, size_t len) {
+ssize_t read_up_to(int fd, void* buf, size_t max_len) {
   uint8_t* p = static_cast<uint8_t*>(buf);
-  size_t remaining = len;
-  while (remaining > 0) {
-    ssize_t n = read(fd, p, remaining);
-    if (n <= 0) {
-      if (n < 0 && errno == EINTR) continue;
-      return false;
+  size_t got = 0;
+  while (got < max_len) {
+    ssize_t n = read(fd, p + got, max_len - got);
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      return -1;
     }
-    p += n;
-    remaining -= static_cast<size_t>(n);
+    if (n == 0) break;
+    got += static_cast<size_t>(n);
   }
-  return true;
+  return static_cast<ssize_t>(got);
 }
 
 }  // namespace
@@ -87,7 +87,13 @@ SocStore::SocStore()
       live_valid_(false),
       has_saved_(false),
       last_saved_soc_(1.0f),
-      since_save_s_(0.0f) {
+      last_saved_soc_m_(1.0f),
+      last_saved_soc_ekf_(1.0f),
+      since_save_s_(0.0f),
+      boot_restore_sim_(false),
+      boot_restore_ekf_(false),
+      boot_restore_delta_q_model_(0.0),
+      boot_restore_soc_ekf_(1.0f) {
   memset(&live_, 0, sizeof(live_));
 }
 
@@ -109,6 +115,25 @@ uint32_t SocStore::compute_record_crc(SocCheckpoint rec) {
   return crc32_compute(&rec, sizeof(rec));
 }
 
+uint32_t SocStore::compute_v1_crc(SocCheckpointV1 rec) {
+  rec.crc32 = 0u;
+  return crc32_compute(&rec, sizeof(rec));
+}
+
+bool SocStore::is_valid_values(double delta_q, double delta_q_model, float soc,
+                               float soc_m, float soc_ekf, float tb_f) {
+  if (!isfinite(delta_q) || delta_q < -1e8 || delta_q > 1e5) return false;
+  if (!isfinite(delta_q_model) || delta_q_model < -1e8 ||
+      delta_q_model > 1e5) {
+    return false;
+  }
+  if (!isfinite(soc) || soc < -0.5f || soc > 1.2f) return false;
+  if (!isfinite(soc_m) || soc_m < -0.5f || soc_m > 1.2f) return false;
+  if (!isfinite(soc_ekf) || soc_ekf < -0.5f || soc_ekf > 1.2f) return false;
+  if (!isfinite(tb_f) || tb_f < -100.0f || tb_f > 200.0f) return false;
+  return true;
+}
+
 void SocStore::ensure_parent_dir(const char* path) {
   if (path == nullptr) return;
   const char* slash = strrchr(path, '/');
@@ -124,14 +149,8 @@ void SocStore::ensure_parent_dir(const char* path) {
 bool SocStore::is_valid_record(const SocCheckpoint& rec) {
   if (rec.magic != FILE_MAGIC || rec.version != FILE_VERSION) return false;
   if (rec.crc32 != compute_record_crc(rec)) return false;
-  if (!isfinite(rec.delta_q) || rec.delta_q < -1e8 || rec.delta_q > 1e5) {
-    return false;
-  }
-  if (!isfinite(rec.soc) || rec.soc < -0.5f || rec.soc > 1.2f) return false;
-  if (!isfinite(rec.tb_f) || rec.tb_f < -100.0f || rec.tb_f > 200.0f) {
-    return false;
-  }
-  return true;
+  return is_valid_values(rec.delta_q, rec.delta_q_model, rec.soc, rec.soc_m,
+                         rec.soc_ekf, rec.tb_f);
 }
 
 bool SocStore::write_record_unlocked(const SocCheckpoint& rec, const char* path,
@@ -158,6 +177,8 @@ bool SocStore::write_record_unlocked(const SocCheckpoint& rec, const char* path,
   }
   has_saved_ = true;
   last_saved_soc_ = rec.soc;
+  last_saved_soc_m_ = rec.soc_m;
+  last_saved_soc_ekf_ = rec.soc_ekf;
   since_save_s_ = 0.0f;
   return true;
 }
@@ -169,26 +190,64 @@ bool SocStore::load(SocCheckpoint* out, const char* path) {
   if (fd < 0) {
     return false;  // Not yet saved (expected on first boot)
   }
+  uint8_t raw[sizeof(SocCheckpoint)];
+  memset(raw, 0, sizeof(raw));
+  const ssize_t nread = read_up_to(fd, raw, sizeof(raw));
+  close(fd);
+
   SocCheckpoint rec;
   memset(&rec, 0, sizeof(rec));
-  const bool ok = read_all(fd, &rec, sizeof(rec));
-  close(fd);
-  if (!ok || !is_valid_record(rec)) {
-    SOC_STORE_PRINTF("SocStore::load invalid/corrupt checkpoint (%s)\n", path);
+
+  if (nread == static_cast<ssize_t>(sizeof(SocCheckpoint))) {
+    memcpy(&rec, raw, sizeof(rec));
+    if (!is_valid_record(rec)) {
+      SOC_STORE_PRINTF("SocStore::load invalid/corrupt checkpoint (%s)\n",
+                       path);
+      return false;
+    }
+  } else if (nread == static_cast<ssize_t>(sizeof(SocCheckpointV1))) {
+    SocCheckpointV1 v1;
+    memcpy(&v1, raw, sizeof(v1));
+    if (v1.magic != FILE_MAGIC || v1.version != FILE_VERSION_V1 ||
+        v1.crc32 != compute_v1_crc(v1) ||
+        !is_valid_values(v1.delta_q, v1.delta_q, v1.soc, v1.soc, v1.soc,
+                         v1.tb_f)) {
+      SOC_STORE_PRINTF("SocStore::load invalid/corrupt V1 checkpoint (%s)\n",
+                       path);
+      return false;
+    }
+    rec.magic = FILE_MAGIC;
+    rec.version = FILE_VERSION;
+    rec.reserved = 0u;
+    rec.unix_time = v1.unix_time;
+    rec.delta_q = v1.delta_q;
+    rec.delta_q_model = v1.delta_q;
+    rec.soc = v1.soc;
+    rec.soc_m = v1.soc;
+    rec.soc_ekf = v1.soc;
+    rec.tb_f = v1.tb_f;
+    rec.crc32 = compute_record_crc(rec);
+  } else {
+    SOC_STORE_PRINTF("SocStore::load unexpected size %d (%s)\n", (int)nread,
+                     path);
     return false;
   }
+
   *out = rec;
   has_saved_ = true;
   last_saved_soc_ = rec.soc;
+  last_saved_soc_m_ = rec.soc_m;
+  last_saved_soc_ekf_ = rec.soc_ekf;
   since_save_s_ = 0.0f;
   return true;
 }
 
-bool SocStore::save(double delta_q, float soc, float tb_f, uint32_t unix_time,
+bool SocStore::save(double delta_q, double delta_q_model, float soc,
+                    float soc_m, float soc_ekf, float tb_f, uint32_t unix_time,
                     const char* path, const char* tmp_path) {
-  if (!isfinite(delta_q) || delta_q < -1e8 || delta_q > 1e5) return false;
-  if (!isfinite(soc) || soc < -0.5f || soc > 1.2f) return false;
-  if (!isfinite(tb_f) || tb_f < -100.0f || tb_f > 200.0f) return false;
+  if (!is_valid_values(delta_q, delta_q_model, soc, soc_m, soc_ekf, tb_f)) {
+    return false;
+  }
 
   SocCheckpoint rec;
   memset(&rec, 0, sizeof(rec));
@@ -197,7 +256,10 @@ bool SocStore::save(double delta_q, float soc, float tb_f, uint32_t unix_time,
   rec.reserved = 0u;
   rec.unix_time = unix_time;
   rec.delta_q = delta_q;
+  rec.delta_q_model = delta_q_model;
   rec.soc = soc;
+  rec.soc_m = soc_m;
+  rec.soc_ekf = soc_ekf;
   rec.tb_f = tb_f;
   rec.crc32 = compute_record_crc(rec);
 
@@ -211,16 +273,27 @@ bool SocStore::erase(const char* path) {
   const int rc = unlink(path);
   has_saved_ = false;
   live_valid_ = false;
+  boot_restore_sim_ = false;
+  boot_restore_ekf_ = false;
   since_save_s_ = 0.0f;
   return (rc == 0 || errno == ENOENT);
 }
 
-void SocStore::update_live(double delta_q, float soc, float tb_f,
+void SocStore::arm_boot_restore(const SocCheckpoint& rec, bool restore_sim,
+                                bool restore_ekf) {
+  SOC_STORE_LOCK();
+  boot_restore_sim_ = restore_sim;
+  boot_restore_ekf_ = restore_ekf;
+  boot_restore_delta_q_model_ = rec.delta_q_model;
+  boot_restore_soc_ekf_ = rec.soc_ekf;
+}
+
+void SocStore::update_live(double delta_q, double delta_q_model, float soc,
+                           float soc_m, float soc_ekf, float tb_f,
                            uint32_t unix_time, bool allow_save) {
   SOC_STORE_LOCK();
-  if (!allow_save || !isfinite(delta_q) || delta_q < -1e8 || delta_q > 1e5 ||
-      !isfinite(soc) || soc < -0.5f || soc > 1.2f || !isfinite(tb_f) ||
-      tb_f < -100.0f || tb_f > 200.0f) {
+  if (!allow_save ||
+      !is_valid_values(delta_q, delta_q_model, soc, soc_m, soc_ekf, tb_f)) {
     live_valid_ = false;
     return;
   }
@@ -230,7 +303,10 @@ void SocStore::update_live(double delta_q, float soc, float tb_f,
   live_.reserved = 0u;
   live_.unix_time = unix_time;
   live_.delta_q = delta_q;
+  live_.delta_q_model = delta_q_model;
   live_.soc = soc;
+  live_.soc_m = soc_m;
+  live_.soc_ekf = soc_ekf;
   live_.tb_f = tb_f;
   live_.crc32 = compute_record_crc(live_);
   live_valid_ = true;
@@ -248,7 +324,9 @@ bool SocStore::maybe_autosave(double dt_s, bool allow_save, const char* path,
   const bool periodic_due = (since_save_s_ >= SOC_STORE_SAVE_PERIOD_S);
   const bool delta_due =
       has_saved_ && (since_save_s_ >= SOC_STORE_MIN_DELTA_PERIOD_S) &&
-      (fabsf(live_.soc - last_saved_soc_) >= SOC_STORE_DELTA_SOC);
+      (fabsf(live_.soc - last_saved_soc_) >= SOC_STORE_DELTA_SOC ||
+       fabsf(live_.soc_m - last_saved_soc_m_) >= SOC_STORE_DELTA_SOC ||
+       fabsf(live_.soc_ekf - last_saved_soc_ekf_) >= SOC_STORE_DELTA_SOC);
 
   if (initial_due || periodic_due || delta_due) {
     return write_record_unlocked(live_, path, tmp_path);

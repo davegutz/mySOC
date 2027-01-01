@@ -499,7 +499,10 @@ void describe(BatteryMonitor* Mon, Sensors* Sen, Publish* pubList) {
           Mon->save_voc_learn();
         }
         if (!sp.modeling()) {
-          soc_store.save(Mon->delta_q(), static_cast<float>(Mon->soc()),
+          soc_store.save(Mon->delta_q(), Sen->Sim->delta_q(),
+                         static_cast<float>(Mon->soc()),
+                         static_cast<float>(Sen->Sim->soc()),
+                         static_cast<float>(Mon->soc_ekf()),
                          static_cast<float>(Sen->Tb_f()),
                          max(sp.Time_now(), (uint32_t)Time.now()));
         }

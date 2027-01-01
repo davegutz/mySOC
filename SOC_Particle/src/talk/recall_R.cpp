@@ -49,6 +49,7 @@ bool recall_R(const char letter_1, BatteryMonitor* Mon, Sensors* Sen) {
 
     case ('e'):  // Re:  Reset EKF
       Serial.printf("Reset Extended Kalman filter\n");
+      soc_store.clear_boot_restore_ekf();
       cp.ekf_reset = true;
       break;
 
@@ -73,11 +74,15 @@ bool recall_R(const char letter_1, BatteryMonitor* Mon, Sensors* Sen) {
 
     case ('r'):  // Rr:  small reset counters
       Serial.printf("CC reset\n");
+      soc_store.clear_boot_restore();
       Sen->Sim->apply_soc(1.0, Sen->Tb_f());
       Mon->apply_soc(1.0, Sen->Tb_f());
       Mon->set_cc_anchored(true);
       if (!sp.modeling()) {
-        soc_store.save(Mon->delta_q(), static_cast<float>(Mon->soc()),
+        soc_store.save(Mon->delta_q(), Sen->Sim->delta_q(),
+                       static_cast<float>(Mon->soc()),
+                       static_cast<float>(Sen->Sim->soc()),
+                       static_cast<float>(Mon->soc_ekf()),
                        static_cast<float>(Sen->Tb_f()),
                        max(sp.Time_now(), (uint32_t)Time.now()));
       }
