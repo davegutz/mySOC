@@ -70,16 +70,28 @@ void BatteryMonitor::init_voc_learn() {
   vl->set_prior_weight(ap.voc_learn_prior_w());
 }
 
+// BatteryMonitor: true when Vb is currently modeled (via modeling config or
+// signal failure substitution) rather than measured hardware Vb
+bool BatteryMonitor::vb_modeled_for_learn(Sensors* Sen) const {
+  return Sen->vb_modeled() || sp.mod_vb() ||
+         (!ap.fake_faults() &&
+          (Sen->Flt->wrap_vb_fa() || Sen->Flt->vb_fa_lt() ||
+           Sen->Flt->vb_fail()));
+}
+
 // BatteryMonitor: track CC saturation anchor and quiet current dwell timer
 void BatteryMonitor::update_voc_learn_quiet(Sensors* Sen, const bool reset_temp,
                                             const bool reset_ekf) {
-  if (saturated_ || Sen->saturated()) {
+  const bool vb_disabled = vb_modeled_for_learn(Sen);
+  voc_learn_vb_disabled_ = vb_disabled;
+  const bool vb_flt_active = !ap.fake_faults() && Sen->Flt->vb_flt();
+  if (!vb_disabled && !vb_flt_active && (saturated_ || Sen->saturated())) {
     cc_anchored_ = true;
   }
   const float ib_max_quiet = ap.voc_learn_ib_max();
-  if (!reset_temp && !reset_ekf && !cp.soft_reset && !bms_off_ &&
-      !voltage_low_ && fabs(ib_) <= ib_max_quiet &&
-      fabs(ib_dyn_) <= ib_max_quiet) {
+  if (!reset_temp && !reset_ekf && !cp.soft_reset && !sp.modeling() &&
+      !vb_disabled && !vb_flt_active && !bms_off_ && !voltage_low_ &&
+      fabs(ib_) <= ib_max_quiet && fabs(ib_dyn_) <= ib_max_quiet) {
     voc_learn_quiet_s_ = min(voc_learn_quiet_s_ + dt_, 1e6f);
   } else {
     voc_learn_quiet_s_ = 0.0f;
@@ -91,13 +103,17 @@ void BatteryMonitor::update_voc_learn(Sensors* Sen, const bool reset_temp,
                                       const bool reset_ekf) {
   if (!chem_.voc_learn_) return;
   chem_.voc_learn_->set_prior_weight(ap.voc_learn_prior_w());
+  const bool vb_disabled = vb_modeled_for_learn(Sen);
+  voc_learn_vb_disabled_ = vb_disabled;
   const bool faults_ok =
       ap.fake_faults() ||
-      (!Sen->Flt->vb_fa_lt() && !Sen->Flt->Tb_flt() && !Sen->Flt->Tb_fa() &&
+      (!Sen->Flt->vb_flt() && !Sen->Flt->vb_fa_lt() &&
+       !Sen->Flt->wrap_vb_fa() && !Sen->Flt->vb_fail() &&
+       !Sen->Flt->Tb_flt() && !Sen->Flt->Tb_fa() &&
        !(Sen->Flt->ib_amp_fa() && Sen->Flt->ib_noa_fa()));
   const bool learn_gate =
       !reset_temp && !reset_ekf && !cp.soft_reset && !sp.modeling() &&
-      !bms_off_ && !voltage_low_ && faults_ok && cc_anchored_ &&
+      !vb_disabled && !bms_off_ && !voltage_low_ && faults_ok && cc_anchored_ &&
       !saturated_ && !Sen->saturated() &&
       (voc_learn_quiet_s_ >= ap.voc_learn_settle_s()) &&
       (soc_ >= soc_min_) && (soc_ <= 1.02);
@@ -121,10 +137,11 @@ void BatteryMonitor::print_voc_learn_debug(const bool accepted) {
   sendTxBuf(
       String::format(
           "VOCL: t=%10.1f mode=%d soc=%7.4f Tb=%6.2f vsf=%7.4f pr=%7.4f "
-          "lr=%7.4f e=%+7.4f ib=%6.2f q_s=%6.1f anch=%d acc=%d cnt=%lu\n",
+          "lr=%7.4f e=%+7.4f ib=%6.2f q_s=%6.1f anch=%d vb_dis=%d acc=%d "
+          "cnt=%lu\n",
           c_time_, chem_.voc_learn_->mode(), soc_, Tb_f_, voc_stat_f_, v_pr,
           v_lr, chem_.voc_learn_->last_err(), ib_, voc_learn_quiet_s_,
-          cc_anchored_, accepted,
+          cc_anchored_, voc_learn_vb_disabled_, accepted,
           static_cast<unsigned long>(chem_.voc_learn_->obs_count())),
       true, IN_SERVICE);
 }
@@ -168,7 +185,8 @@ void BatteryMonitor::print_voc_learn() {
     return;
   }
   chem_.voc_learn_->pretty_print_status(cc_anchored_, voc_learn_quiet_s_, soc_,
-                                        Tb_f_, voc_stat_f_, chem_.dvoc);
+                                        Tb_f_, voc_stat_f_, chem_.dvoc,
+                                        voc_learn_vb_disabled_);
 }
 
 // Talk L<?> command dispatcher

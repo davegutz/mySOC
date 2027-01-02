@@ -397,6 +397,9 @@ const float QUIET_RES(QUIET_SET/10.);  // Quiet reset pers, sec ('up 1 down 10')
 #if !defined(CHEM)
 #define CHEM 0  // Chemistry monitor code integer, 0=Battleborn (0)
 #endif
+#if !defined(USE_OLD_VOC)
+#define USE_OLD_VOC false  // Use legacy 7/2025-12/2026 BattleBorn VOC table (false)
+#endif
 #if !defined(NOM_UNIT_CAP)
 #define NOM_UNIT_CAP \
   108.4  // Nominal battery unit capacity (* 'Sc' or 'BS'/'BP'), Ah (108.4)

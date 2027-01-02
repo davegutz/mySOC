@@ -624,22 +624,24 @@ void AdaptiveVocTable::pretty_print() {
 void AdaptiveVocTable::pretty_print_status(bool cc_anchored, float quiet_time_s,
                                            double soc, double tb_f,
                                            double voc_stat_f,
-                                           double dvoc) const {
+                                           double dvoc,
+                                           bool vb_disabled) const {
   const double v_pr = interp_prior(soc, tb_f) + dvoc;
   const double v_lr = interp_learned(soc, tb_f) + dvoc;
   const float std_now = interp_std(soc, tb_f);
   const uint16_t total = n1_ * n2_;
 #ifdef PARTICLE
   String txBuf = String::format(
-      "\nAdaptiveVocTable: mode=%s(%d) mod_code=%d flash=%d dirty=%d\n"
+      "\nAdaptiveVocTable: mode=%s(%d) mod_code=%d flash=%d dirty=%d "
+      "vb_dis=%d\n"
       "  cc_anchored=%d quiet_s=%.1f obs_cnt=%lu obs_min=%.1f "
       "visited=%u/%u W0=%.1f\n"
       "  now: soc=%.4f Tb_f=%.2f voc_stat_f=%.4f prior=%.4f learned=%.4f "
       "err_last=%+.4f rms=%.4f std=%.4f\n",
-      mode_str(), mode_, mod_code_, loaded_from_flash_, dirty_, cc_anchored,
-      quiet_time_s, static_cast<unsigned long>(obs_count_), obs_time_s_ / 60.0f,
-      visited_nodes(), total, prior_weight_, soc, tb_f, voc_stat_f, v_pr, v_lr,
-      last_err_, rms_err(), std_now);
+      mode_str(), mode_, mod_code_, loaded_from_flash_, dirty_, vb_disabled,
+      cc_anchored, quiet_time_s, static_cast<unsigned long>(obs_count_),
+      obs_time_s_ / 60.0f, visited_nodes(), total, prior_weight_, soc, tb_f,
+      voc_stat_f, v_pr, v_lr, last_err_, rms_err(), std_now);
   sendTxBuf(txBuf, true, true);
 
   txBuf = String::format("  X_SOC[%u] = {", n1_);
@@ -691,15 +693,16 @@ void AdaptiveVocTable::pretty_print_status(bool cc_anchored, float quiet_time_s,
   }
 #else
   VOC_PRINTF(
-      "\nAdaptiveVocTable: mode=%s(%d) mod_code=%d flash=%d dirty=%d\n"
+      "\nAdaptiveVocTable: mode=%s(%d) mod_code=%d flash=%d dirty=%d "
+      "vb_dis=%d\n"
       "  cc_anchored=%d quiet_s=%.1f obs_cnt=%lu obs_min=%.1f "
       "visited=%u/%u W0=%.1f\n"
       "  now: soc=%.4f Tb_f=%.2f voc_stat_f=%.4f prior=%.4f learned=%.4f "
       "err_last=%+.4f rms=%.4f std=%.4f\n",
-      mode_str(), mode_, mod_code_, loaded_from_flash_, dirty_, cc_anchored,
-      quiet_time_s, static_cast<unsigned long>(obs_count_), obs_time_s_ / 60.0f,
-      visited_nodes(), total, prior_weight_, soc, tb_f, voc_stat_f, v_pr, v_lr,
-      last_err_, rms_err(), std_now);
+      mode_str(), mode_, mod_code_, loaded_from_flash_, dirty_, vb_disabled,
+      cc_anchored, quiet_time_s, static_cast<unsigned long>(obs_count_),
+      obs_time_s_ / 60.0f, visited_nodes(), total, prior_weight_, soc, tb_f,
+      voc_stat_f, v_pr, v_lr, last_err_, rms_err(), std_now);
 
   VOC_PRINTF("  X_SOC[%u] = {", n1_);
   for (uint16_t i = 0; i < n1_; i++) VOC_PRINTF("%6.3f, ", x_[i]);

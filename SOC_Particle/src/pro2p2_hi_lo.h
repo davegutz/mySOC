@@ -53,6 +53,7 @@
                                  // fraction of charge that gets used (1.0)
 #define CHEM 0  // Chemistry monitor code integer, 0=Battleborn,
                 // 1=CHINS-guest room, 2=CHINS-garage
+#define USE_OLD_VOC true  // Use legacy 7/2025-12/2026 BattleBorn VOC table
 #define NOM_UNIT_CAP 108.4  // Nominal battery unit capacity
                             // (* 'Sc' or ' BS'/' BP'), Ah
 #define CHEM_NOM_VSAT 13.85  // Nominal saturation voltage at 25C, V (13.85)

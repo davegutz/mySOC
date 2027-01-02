@@ -223,6 +223,7 @@ Sensors::Sensors(double T, double T_temp, Pins* pins, Sync* ReadSensors,
       Tb_raw_(0), Tb_volt_(0.), Tc_raw_(0), Tc_volt_(0.),
       Vb_raw_(0), Vb_raw_volt_(0), Vb_(NOMINAL_VB), Vb_f_(NOMINAL_VB),
       Vb_hdwe_(NOMINAL_VB), Vb_hdwe_f_(NOMINAL_VB), Vb_model_(NOMINAL_VB),
+      vb_modeled_(false),
       Vb_Tc_sclr_(1.), Vb_adc_volt_(NOMINAL_VB), Vc_(0.), Vc_hdwe_(0.),
       Vc_hdwe_sum_(0.), Tb_(NOMINAL_TB), Tb_f_(NOMINAL_TB), Tb_f_rate_(0.),
       Tb_hdwe_(NOMINAL_TB), Tb_hdwe_f_(NOMINAL_TB), Tb_hdwe_f_dt_(0.),
@@ -539,12 +540,15 @@ void Sensors::select_volt_and_current_and_temp(BatteryMonitor* Mon) {
     } else {
       Vb_ = Vb_model_ + Vb_noise();
     }
+    vb_modeled_ = true;
   } else {
     Vb_f_ = Vb_hdwe_f_;
     if ((Flt->wrap_vb_fa() || Flt->vb_fa_lt()) && !ap.fake_faults()) {
       Vb_ = Mon->vb_model_rev() * ap.nS();
+      vb_modeled_ = true;
     } else {
       Vb_ = Vb_hdwe_;
+      vb_modeled_ = false;
     }
   }
   Vb_rms_ = VbRMS->update(Vb_);

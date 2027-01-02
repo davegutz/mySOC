@@ -103,16 +103,12 @@ double Battery::calc_soc_voc(const double soc, const double Tb_f,
     dv_dsoc     Derivative scaled, V/fraction
 */
 double Battery::calc_soc_voc_slope(const double soc, const double Tb_f) {
-  float dv_dsoc;  // return value
-  if (soc > 0.5)
-    dv_dsoc = (chem_.voc_T_->interp(soc, Tb_f) -
-               chem_.voc_T_->interp(soc - 0.01, Tb_f)) /
-              0.01;
-  else
-    dv_dsoc = (chem_.voc_T_->interp(soc + 0.01, Tb_f) -
-               chem_.voc_T_->interp(soc, Tb_f)) /
-              0.01;
-  return dv_dsoc;
+  const double ds = 0.005;
+  const double soc_hi = min(soc + ds, 1.0);
+  const double soc_lo = soc_hi - 2.0 * ds;
+  return (chem_.voc_T_->interp(soc_hi, Tb_f) -
+          chem_.voc_T_->interp(soc_lo, Tb_f)) /
+         (2.0 * ds);
 }
 
 /* calc_vsat: Saturated voltage calculation
@@ -184,7 +180,7 @@ BatteryMonitor::BatteryMonitor(const float dx_voc, const float dy_voc,
       tcharge_ekf_(0.), vb_model_rev_(NOMINAL_VB), voc_dead_(NOMINAL_VB),
       voc_stat_f_(NOMINAL_VB), y_ekf_(0.), y_ekf_f_(0.), y_ekf_f_T_(0.),
       y_ekf_f_tau_(0.), y_ekf_f_lstate_(0.), cc_anchored_(false),
-      voc_learn_quiet_s_(0.0f) {
+      voc_learn_quiet_s_(0.0f), voc_learn_vb_disabled_(false) {
   voc_dead_ = calc_vsat() - HDB_VB;
   init_voc_learn();
   // EKF

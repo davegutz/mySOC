@@ -130,14 +130,22 @@ strictly before passing them to `AdaptiveVocTable::observe()`.
 
 On every fast update cycle, `BatteryMonitor::update_voc_learn_quiet()`
 ([src/VocLearn.cpp](src/VocLearn.cpp)):
-1. Latches `cc_anchored_ = true` once `saturated_` or `Sen->saturated()` is
-   observed.
-2. Advances `voc_learn_quiet_s_` by `dt_` (capped at `1e6 s`) only while all
+1. Checks whether `Vb` is currently modeled or failed (`vb_modeled_for_learn()`
+   — true when `Sen->vb_modeled()`, `sp.mod_vb()`, or, with `!ap.fake_faults()`,
+   any of `wrap_vb_fa()`, `vb_fa_lt()`, or `vb_fail()` is active) and whether a
+   transient `vb_flt()` is active.
+2. Latches `cc_anchored_ = true` once `saturated_` or `Sen->saturated()` is
+   observed while real hardware `Vb` is active (not modeled or faulted).
+3. Advances `voc_learn_quiet_s_` by `dt_` (capped at `1e6 s`) only while all
    quiet-state conditions hold: no resets (`!reset_temp`, `!reset_ekf`,
-   `!cp.soft_reset`), `!bms_off_`, `!voltage_low_`, `|ib_| <= Li`, and
+   `!cp.soft_reset`), `!sp.modeling()`, real hardware `Vb` (`!vb_disabled` and
+   `!vb_flt_active`), `!bms_off_`, `!voltage_low_`, `|ib_| <= Li`, and
    `|ib_dyn_| <= Li` (where `ib_dyn_` is the charge-transfer filtered current,
-   default `Li = 2.0 A`). If any condition fails — or if `BatteryMonitor::regauge()`
-   resets the Coulomb counter — `voc_learn_quiet_s_` immediately resets to `0`.
+   default `Li = 2.0 A`). If any condition fails — including when signals fail
+   such that `Vb` falls back to modeled `Vb`, or when `BatteryMonitor::regauge()`
+   resets the Coulomb counter — `voc_learn_quiet_s_` immediately resets to `0`,
+   forcing a fresh `Lt` settle period after `Vb` is restored before learning
+   resumes.
 
 ### 3.2 Observation Acceptance Gate (EKF Frame)
 
@@ -147,13 +155,14 @@ On each EKF frame (`dt_ekf_`), `BatteryMonitor::update_voc_learn()` evaluates
 | Gate Condition | Default / Scope | Rationale |
 | :--- | :--- | :--- |
 | `is_observing()` | Mode `SHADOW (1)` or `ACTIVE (2)` | Respects `OFF` and `FROZEN` modes |
-| `cc_anchored_ == true` | Latched on saturation | Ensures Coulomb-counted `soc_` is referenced to full charge |
+| `cc_anchored_ == true` | Latched on saturation (real `Vb` only) | Ensures Coulomb-counted `soc_` is referenced to full charge |
 | `!saturated_ && !Sen->saturated()` | Active check | Avoids steep float/absorption polarization at top of charge |
-| `voc_learn_quiet_s_ >= Lt` | `Lt = 120.0 s` | Allows ohmic and charge-transfer overpotentials to relax |
+| `voc_learn_quiet_s_ >= Lt` | `Lt = 120.0 s` | Allows ohmic and charge-transfer overpotentials (and `voc_stat_f_` after `Vb` restoration) to relax |
 | `!reset_temp && !reset_ekf && !cp.soft_reset` | Active check | Excludes initialization transients |
 | `!sp.modeling()` | Hardware only | Prevents simulated data from polluting the physical bank's flash table |
+| `!vb_disabled` (`!vb_modeled_for_learn()`) | Real hardware `Vb` only | Disables learning whenever `Vb` is substituted with modeled `Vb` (`vb_model_rev_` or `Vb_model_`) until real `Vb` is restored |
 | `!bms_off_ && !voltage_low_` | Active check | Excludes BMS-disconnected or collapsed-voltage regimes |
-| `faults_ok` | No `vb_fa_lt`, `Tb_flt`, `Tb_fa`, or dual `ib` fault | Prevents sensor failures from corrupting the table |
+| `faults_ok` | No `vb_flt`, `vb_fa_lt`, `wrap_vb_fa`, `vb_fail`, `Tb_flt`, `Tb_fa`, or dual `ib` fault (when `!ap.fake_faults()`) | Prevents sensor failures from corrupting the table |
 | `soc_min_ <= soc_ <= 1.02` | Active SOC band | Keeps observations in the valid operating envelope |
 | `x_in in [x_[0] - 0.05, x_[n1-1] + 0.05]` | Inside `observe()` | Rejects wildly out-of-range SOC queries |
 | `voc_obs in [2.0, 17.0] V` | Inside `observe()` | Rejects non-physical voltage outliers |

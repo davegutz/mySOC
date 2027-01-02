@@ -217,6 +217,8 @@ class BatteryMonitor : public Battery, public EKF_1x1 {
   bool cc_anchored() const { return cc_anchored_; };
   void set_cc_anchored(const bool anchored) { cc_anchored_ = anchored; };
   float voc_learn_quiet_s() const { return voc_learn_quiet_s_; };
+  bool voc_learn_vb_disabled() const { return voc_learn_vb_disabled_; };
+  bool vb_modeled_for_learn(Sensors* Sen) const;
   void init_voc_learn();
   void update_voc_learn_quiet(Sensors* Sen, const bool reset_temp,
                               const bool reset_ekf);
@@ -263,6 +265,7 @@ class BatteryMonitor : public Battery, public EKF_1x1 {
   float y_ekf_f_lstate_;  // EKF filter
   bool cc_anchored_;  // True once CC has been anchored by saturation
   float voc_learn_quiet_s_;  // Quiet dwell timer for adaptive VOC learning, s
+  bool voc_learn_vb_disabled_;  // True while learning disabled due to modeled Vb
 };
 
 // BatterySim: extend Battery to use as model object

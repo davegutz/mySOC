@@ -178,7 +178,8 @@ class AdaptiveVocTable : public TableInterp2D {
 
   // Detailed diagnostic printout for Talk 'PL'
   void pretty_print_status(bool cc_anchored, float quiet_time_s, double soc,
-                           double tb_f, double voc_stat_f, double dvoc) const;
+                           double tb_f, double voc_stat_f, double dvoc,
+                           bool vb_disabled = false) const;
   void print_c_table() const;
 
  private:

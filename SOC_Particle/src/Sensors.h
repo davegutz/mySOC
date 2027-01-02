@@ -198,6 +198,8 @@ class Sensors {
   float Vb_hdwe_f() { return Vb_hdwe_f_; }
   void Vb_model(const float input) { Vb_model_ = input; }
   float Vb_model() { return Vb_model_; }
+  void vb_modeled(const bool input) { vb_modeled_ = input; }
+  bool vb_modeled() const { return vb_modeled_; }
   void Vb_adc_volt(const float input) { Vb_adc_volt_ = input; }
   float Vb_adc_volt() { return Vb_adc_volt_; }
   void Vc(const float input) { Vc_ = input; }
@@ -473,6 +475,7 @@ class Sensors {
   float Vb_hdwe_;                 // Sensed battery bank voltage, V
   float Vb_hdwe_f_;               // Sensed, filtered battery bank voltage, V
   float Vb_model_;                // Modeled battery bank voltage, V
+  bool vb_modeled_;               // True when selected Vb_ is modeled (not hdwe)
   float Vb_Tc_sclr_;              // Battery bank voltage to common elect temp scalar
   float Vb_adc_volt_;                 // Sensed battery bank voltage at ADC, V
   float Vc_;                      // Selected common reference voltage, V

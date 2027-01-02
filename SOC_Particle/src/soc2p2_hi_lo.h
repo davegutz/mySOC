@@ -60,6 +60,7 @@
 #define CHEM \
   0  // Chemistry monitor code integer, 0=Battleborn, 1=CHINS-guest room,
      // 2=CHINS-garage
+#define USE_OLD_VOC true  // Use legacy 7/2025-12/2026 BattleBorn VOC table
 #define NOM_UNIT_CAP \
   108.4  // Nominal battery unit capacity.  (* 'Sc' or ' BS'/' BP'), Ah logic, 1
          // = amp

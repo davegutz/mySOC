@@ -281,14 +281,12 @@ class Battery(BatteryConstants, Coulombs):
         self.dv_hys = 0.0
 
     def calc_h_jacobian(self, soc_lim, tb_f):
-        if soc_lim > 0.5:
-            dv_dsoc = (
-                self.chemistry.lookup_voc(soc_lim, tb_f) - self.chemistry.lookup_voc(soc_lim - 0.01, tb_f)
-            ) / 0.01
-        else:
-            dv_dsoc = (
-                self.chemistry.lookup_voc(soc_lim + 0.01, tb_f) - self.chemistry.lookup_voc(soc_lim, tb_f)
-            ) / 0.01
+        ds = 0.005
+        soc_hi = min(soc_lim + ds, 1.0)
+        soc_lo = soc_hi - 2.0 * ds
+        dv_dsoc = (
+            self.chemistry.lookup_voc(soc_hi, tb_f) - self.chemistry.lookup_voc(soc_lo, tb_f)
+        ) / (2.0 * ds)
         return dv_dsoc
 
     def calc_soc_voc(self, soc, tb_f, printit=False):

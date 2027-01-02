@@ -228,8 +228,10 @@ void initialize_all(BatteryMonitor* Mon, Sensors* Sen, const float soc_in,
   // Signal preparations
   if (sp.mod_vb()) {
     Sen->Vb(Sen->Vb_model());
+    Sen->vb_modeled(true);
   } else {
     Sen->Vb(Sen->Vb_hdwe());
+    Sen->vb_modeled(false);
   }
   if (sp.mod_ib()) {
     Sen->Ib(Sen->Ib_model());
